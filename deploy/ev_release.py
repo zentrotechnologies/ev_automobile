@@ -5,7 +5,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 import urllib.error
@@ -180,11 +179,6 @@ def build(sha):
             "s.DATABASES['default']['NAME']=='ev_automobile' and "
             f"'{DOMAIN}' in s.ALLOWED_HOSTS",
         )
-        plan = web(python, "manage.py", "showmigrations", "--plan", capture=True)
-        if "[ ]" in plan:
-            raise RuntimeError(
-                "Pending migrations. Review and apply manually before deployment."
-            )
         web(python, "manage.py", "collectstatic", "--noinput", "--verbosity", "0")
         web(
             env / "bin/gunicorn",
@@ -202,7 +196,32 @@ def build(sha):
         raise
 
 
-def update():
+def database_check(release, allow_migrations):
+    # Use the candidate's code and environment, never the older live checkout.
+    def manage(*args):
+        return run(
+            "runuser",
+            "-u",
+            "www-data",
+            "--",
+            "env",
+            "-i",
+            "PATH=/usr/local/bin:/usr/bin:/bin",
+            "HOME=/var/www",
+            "PYTHONDONTWRITEBYTECODE=1",
+            release / "venv/bin/python",
+            "manage.py",
+            *args,
+            cwd=release / "app",
+        )
+
+    if allow_migrations:
+        manage("migrate", "--noinput")
+    # Django's --check exits nonzero for pending migrations without applying any.
+    manage("migrate", "--check", "--noinput")
+
+
+def update(allow_migrations=False):
     sha = tip()
     active = CURRENT.resolve(strict=True)
     if (active / "commit").read_text().strip() == sha:
@@ -228,6 +247,7 @@ def update():
         print("Main or CI status changed during build")
         return
     try:
+        database_check(release, allow_migrations)
         publish(release)
     except BaseException:
         if CURRENT.resolve(strict=True) == active:
@@ -245,7 +265,7 @@ def update():
             shutil.rmtree(old)
 
 
-def install():
+def install(allow_migrations=False):
     os.umask(0o022)
     run("systemctl", "is-active", "--quiet", SERVICE)
     if not healthy() or not (APP / "ev_automobile/.env").is_file():
@@ -291,7 +311,7 @@ After=network-online.target
 [Service]
 Type=oneshot
 Environment=GIT_TERMINAL_PROMPT=0
-ExecStart=/usr/bin/python3 -I -u {ROOT}/supervisor.py --update
+ExecStart=/usr/bin/python3 -I -u {ROOT}/supervisor.py --update{" --auto-migrate" if allow_migrations else ""}
 TimeoutStartSec=20min
 """)
     (UNITS / TIMER).write_text("""[Unit]
@@ -320,9 +340,19 @@ WantedBy=timers.target
 if __name__ == "__main__":
     if os.getuid() != 0:
         raise SystemExit("Run as root")
-    if sys.argv[1:] == ["--install"]:
-        install()
-    elif sys.argv[1:] == ["--update"]:
-        update()
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--install", action="store_true")
+    mode.add_argument("--update", action="store_true")
+    parser.add_argument(
+        "--auto-migrate",
+        action="store_true",
+        help="Apply committed production migrations before activating the candidate",
+    )
+    args = parser.parse_args()
+    if args.install:
+        install(args.auto_migrate)
     else:
-        raise SystemExit("Expected --install or --update")
+        update(args.auto_migrate)

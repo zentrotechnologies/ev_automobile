@@ -1,10 +1,47 @@
 import unittest
+from pathlib import Path
 from unittest.mock import call, patch
 
 import ev_release as deploy
 
 
 class ReleaseChecks(unittest.TestCase):
+    @patch.object(deploy, "run")
+    def test_migration_policy(self, run):
+        release = Path("candidate")
+        deploy.database_check(release, False)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(run.call_args.args[-3:], ("migrate", "--check", "--noinput"))
+        run.reset_mock()
+        deploy.database_check(release, True)
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(
+            run.call_args_list[0].args[-3:], ("manage.py", "migrate", "--noinput")
+        )
+        self.assertEqual(
+            run.call_args_list[1].args[-3:], ("migrate", "--check", "--noinput")
+        )
+
+    @patch.object(deploy, "CURRENT")
+    @patch.object(deploy, "run")
+    @patch.object(deploy, "approved", return_value=True)
+    @patch.object(deploy, "tip", return_value="candidate")
+    @patch.object(deploy, "git", return_value="candidate")
+    @patch.object(deploy, "build", return_value="release")
+    @patch.object(deploy, "publish")
+    @patch.object(deploy.shutil, "rmtree")
+    @patch.object(
+        deploy, "database_check", side_effect=RuntimeError("migration failed")
+    )
+    def test_migration_failure_keeps_running_release(
+        self, check, remove, publish, *mocks
+    ):
+        with self.assertRaisesRegex(RuntimeError, "migration failed"):
+            deploy.update(True)
+        check.assert_called_once_with("release", True)
+        publish.assert_not_called()
+        remove.assert_called_once_with("release")
+
     def test_only_trusted_main_run(self):
         run = dict(
             head_sha="abc",
