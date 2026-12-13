@@ -27,12 +27,12 @@ WORKFLOW = ".github/workflows/ev-ci.yml"
 
 
 def run(*args, cwd="/", capture=False, **kwargs):
+    if capture:
+        kwargs.update(stdout=subprocess.PIPE, text=True)
     result = subprocess.run(
         args,
         cwd=cwd,
         check=True,
-        text=True,
-        stdout=subprocess.PIPE if capture else None,
         **kwargs,
     )
     if capture:
@@ -123,6 +123,13 @@ def publish(release):
         raise
 
 
+def unpack(sha, web):
+    with tempfile.TemporaryFile() as archive:
+        run("git", "-C", APP, "archive", "--format=tar", sha, stdout=archive)
+        archive.seek(0)
+        web("tar", "--no-same-owner", "-xf", "-", stdin=archive)
+
+
 def build(sha):
     # Only this supervisor runs as root. Never run repository Python or pip as root.
     release = Path(tempfile.mkdtemp(prefix=sha[:12] + "-", dir=RELEASES))
@@ -148,10 +155,7 @@ def build(sha):
         )
 
     try:
-        with tempfile.TemporaryFile() as archive:
-            run("git", "-C", APP, "archive", "--format=tar", sha, stdout=archive)
-            archive.seek(0)
-            web("tar", "--no-same-owner", "-xf", "-", stdin=archive)
+        unpack(sha, web)
         web("ln", "-s", APP / "ev_automobile/.env", "ev_automobile/.env")
         web("ln", "-s", APP / "media", "media")
         web("python3", "-m", "venv", env)

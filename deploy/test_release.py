@@ -1,3 +1,4 @@
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import call, patch
@@ -6,6 +7,33 @@ import ev_release as deploy
 
 
 class ReleaseChecks(unittest.TestCase):
+    def test_archive_and_unpack_real_commit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            app = Path(tmp) / "app"
+            app.mkdir()
+            deploy.run("git", "init", "-q", str(repo), cwd=tmp)
+            with patch.object(deploy, "APP", repo):
+                payload = bytes(range(256)) * 1024
+                (repo / "asset.bin").write_bytes(payload)
+                deploy.git("add", "asset.bin")
+                deploy.git(
+                    "-c",
+                    "user.name=CI",
+                    "-c",
+                    "user.email=ci@example.com",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "commit",
+                    "-qm",
+                    "fixture",
+                )
+                sha = deploy.git("rev-parse", "HEAD")
+                self.assertRegex(sha, r"^[0-9a-f]{40}$")
+                (repo / "asset.bin").write_bytes(b"uncommitted edit")
+                deploy.unpack(sha, lambda *args, **kw: deploy.run(*args, cwd=app, **kw))
+                self.assertEqual((app / "asset.bin").read_bytes(), payload)
+
     @patch.object(deploy, "run")
     def test_migration_policy(self, run):
         release = Path("candidate")
