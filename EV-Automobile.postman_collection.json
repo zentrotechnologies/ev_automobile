@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Shree Samarth EV - Mobile API",
-    "description": "Choose a role and screen, then send individual requests. Set baseUrl to your server including /api. All roles sign in through POST /user/login.\n\nCustomer: set customerEmail and customerName, request an OTP, enter the emailed code in loginOtp and verify within five minutes. Verification saves customerToken and initializes demo dates.\n\nAdmin & Staff: sign in with email and password. Admin requests use adminToken and staff requests use teamToken. Each login saves a separate JWT.\n\nDemo step numbers in request descriptions show the cross-role sequence. Use one journey at a time because booking, vehicle and task variables are shared. Set booking to the test ride ID before marking a lead converted. Send requests individually as the folders include alternative actions and deletions.",
+    "description": "Choose a role and screen, then send individual requests. Set baseUrl to your server including /api. All roles sign in through POST /user/login.\n\nCustomer: request the code with customerEmail, set loginOtp and verify. If is_registered is false, set customerName and customerMobile, then send Complete registration within five minutes. Address is optional. If is_registered is true but profile_complete is false, use Complete existing profile. Otherwise go to Home.\n\nAdmin & Staff: sign in with email and password. Admin requests use adminToken and staff requests use teamToken. Each login saves a separate JWT.\n\nDemo step numbers in request descriptions show the cross-role sequence. Use one journey at a time because booking, vehicle and task variables are shared. Set booking to the test ride ID before marking a lead converted. Send requests individually as the folders include alternative actions and deletions.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -192,13 +192,28 @@
     },
     {
       "key": "customerName",
-      "value": "Rahul",
+      "value": "",
       "type": "string"
     },
     {
       "key": "loginOtp",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "customerMobile",
+      "type": "string",
+      "value": ""
+    },
+    {
+      "key": "customerAddress",
+      "type": "string",
+      "value": ""
+    },
+    {
+      "key": "registrationToken",
+      "type": "string",
+      "value": ""
     }
   ],
   "item": [
@@ -231,7 +246,7 @@
                     }
                   }
                 },
-                "description": "Demo step 001. Set customerEmail to your inbox. Send this request, then enter the six-digit code in loginOtp and send Verify OTP or register."
+                "description": "Demo step 001. Set customerEmail to your inbox. Enter the emailed code in loginOtp and send Verify email OTP."
               },
               "event": [
                 {
@@ -260,7 +275,7 @@
               ]
             },
             {
-              "name": "02 Verify OTP or register",
+              "name": "02 Verify email OTP",
               "request": {
                 "method": "POST",
                 "url": "{{baseUrl}}/user/login",
@@ -275,14 +290,14 @@
                 ],
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"email\": \"{{customerEmail}}\",\n  \"otp\": \"{{loginOtp}}\",\n  \"Username\": \"{{customerName}}\"\n}",
+                  "raw": "{\n  \"email\": \"{{customerEmail}}\",\n  \"otp\": \"{{loginOtp}}\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
                     }
                   }
                 },
-                "description": "Demo step 002."
+                "description": "Demo step 002. Check is_registered after verification. New customers receive a single-use registration token. Existing customers receive a JWT and profile_complete."
               },
               "event": [
                 {
@@ -295,7 +310,8 @@
                       "const date = n => new Date(now + n * day).toISOString().slice(0,10);",
                       "pm.collectionVariables.set(\"date\", date(2));",
                       "pm.collectionVariables.set(\"expected\", date(3)+\"T12:00:00+05:30\");",
-                      "pm.collectionVariables.set(\"returnDate\", date(4));"
+                      "pm.collectionVariables.set(\"returnDate\", date(4));",
+                      "for (const key of [\"registrationToken\",\"customerToken\",\"customerId\"]) pm.collectionVariables.set(key, \"\");"
                     ]
                   }
                 },
@@ -308,9 +324,106 @@
                       "const result = pm.response.json();",
                       "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
                       "const payload = result.data;",
-                      "pm.collectionVariables.set(\"customerToken\", String(payload.token));",
-                      "pm.collectionVariables.set(\"customerId\", String(payload.user_id));",
-                      "pm.collectionVariables.set(\"loginOtp\", \"\");"
+                      "pm.collectionVariables.set(\"loginOtp\", \"\");",
+                      "pm.test(\"Registration state returned\", () => pm.expect(payload.is_registered).to.be.a(\"boolean\"));",
+                      "if (payload.is_registered === false && payload.registration_token) {",
+                      "  pm.collectionVariables.set(\"registrationToken\", payload.registration_token);",
+                      "} else if (payload.is_registered === true && payload.token) {",
+                      "  pm.collectionVariables.set(\"customerToken\", String(payload.token));",
+                      "  pm.collectionVariables.set(\"customerId\", String(payload.user_id));",
+                      "}"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "03 Complete registration - new customers",
+              "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/user/register",
+                "auth": {
+                  "type": "noauth"
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"registration_token\": \"{{registrationToken}}\",\n  \"Username\": \"{{customerName}}\",\n  \"mobileNumber\": \"{{customerMobile}}\",\n  \"address\": \"{{customerAddress}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "description": "Only when is_registered is false. The verified email is bound to registrationToken. Set customerName and customerMobile, and optionally customerAddress."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                      "const payload = result.data;",
+                      "if (payload.is_registered === true && payload.token) {",
+                      "  pm.collectionVariables.set(\"customerToken\", String(payload.token));",
+                      "  pm.collectionVariables.set(\"customerId\", String(payload.user_id));",
+                      "  pm.collectionVariables.set(\"registrationToken\", \"\");",
+                      "}"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "04 Complete existing profile - missing mobile",
+              "request": {
+                "method": "PATCH",
+                "url": "{{baseUrl}}/user/currentUserDetails",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{customerToken}}"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"Username\": \"{{customerName}}\",\n  \"mobileNumber\": \"{{customerMobile}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "description": "For a signed-in customer missing their mobile number. Set the actual name and number. Include address only if updating it."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                      "const payload = result.data;"
                     ]
                   }
                 }

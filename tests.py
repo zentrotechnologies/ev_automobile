@@ -77,6 +77,35 @@ class Workflows(TestCase):
                 "userRole": "admin",
             },
         )
+        self.assertFalse(r.data["data"]["is_registered"])
+        self.assertNotIn("token", r.data["data"])
+        self.assertFalse(User.objects.filter(email="nina@example.com").exists())
+        token = r.data["data"]["registration_token"]
+        body = {
+            "registration_token": token,
+            "Username": "Nina",
+            "mobileNumber": "9888888888",
+            "email": "other@example.com",
+            "userRole": "admin",
+        }
+        client = APIClient()
+        url = "/api/user/register"
+        self.assertEqual(
+            client.post(url, {**body, "registration_token": token + "x"}).status_code,
+            400,
+        )
+        self.assertEqual(
+            client.post(url, {**body, "mobileNumber": "9000000001"}).status_code, 400
+        )
+        self.assertEqual(client.post(url, {**body, "Username": ""}).status_code, 400)
+        r = client.post(url, body)
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertTrue(r.data["data"]["is_registered"])
+        self.assertTrue(r.data["data"]["profile_complete"])
+        self.assertEqual(r.data["data"]["user_email"], "nina@example.com")
+        self.assertEqual(client.post(url, body).status_code, 400)
+        client.credentials(HTTP_AUTHORIZATION="Bearer " + r.data["data"]["token"])
+        self.assertEqual(client.get("/api/home").status_code, 200)
         self.assertEqual(r.data["data"]["user_role"], "customer")
         self.assertEqual(
             self.customer.post("/api/user/createuser", {}).status_code, 403
@@ -85,6 +114,56 @@ class Workflows(TestCase):
         self.assertEqual(
             self.customer.post("/api/brands", {"name": "Test"}).status_code, 403
         )
+
+    def test_registration_expiry(self):
+        email = "new@example.com"
+        payload = {"email": email, "otp": self.email_code(email)}
+        c = APIClient()
+        result = c.post("/api/user/login", payload)
+        self.assertEqual(c.post("/api/user/login", payload).status_code, 400)
+        token = result.data["data"]["registration_token"]
+        m.Challenge.objects.update(expires=timezone.now() - timedelta(seconds=1))
+        self.assertEqual(
+            c.post(
+                "/api/user/register",
+                {
+                    "registration_token": token,
+                    "Username": "Riya",
+                    "mobileNumber": "9123456789",
+                },
+            ).status_code,
+            400,
+        )
+        self.assertFalse(User.objects.filter(email=email).exists())
+
+    def test_missing_mobile_profile(self):
+        email = "rahul@example.com"
+        User.objects.filter(email=email).update(mobileNumber=None)
+        c = APIClient()
+        result = c.post(
+            "/api/user/login", {"email": email, "otp": self.email_code(email)}
+        )
+        data = result.data["data"]
+        self.assertTrue(data["is_registered"])
+        self.assertFalse(data["profile_complete"])
+        c.credentials(HTTP_AUTHORIZATION="Bearer " + data["token"])
+        url = "/api/user/currentUserDetails"
+        update = c.patch(
+            url,
+            {
+                "Username": "Correct Name",
+                "mobileNumber": "9123456789",
+                "address": "Pune",
+            },
+        )
+        self.assertEqual(update.status_code, 200, update.data)
+        self.assertEqual(str(update.data["data"]["mobileNumber"]), "9123456789")
+        self.assertEqual(c.patch(url, {"mobileNumber": "9123456790"}).status_code, 400)
+        result = c.post(
+            "/api/user/login", {"email": email, "otp": self.email_code(email)}
+        )
+        self.assertTrue(result.data["data"]["profile_complete"])
+        self.assertEqual(result.data["data"]["user_name"], "Correct Name")
 
     def test_staff_scope_and_deactivation(self):
         sales = self.session("neha@example.com")

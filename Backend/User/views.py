@@ -7,6 +7,7 @@ from clinic.common import API, TEAM, ensure, require
 from clinic.models import Challenge
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
+from django.core import signing
 from django.core.mail import get_connection, send_mail
 from django.db import transaction
 from django.http import FileResponse, Http404
@@ -20,9 +21,18 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 
 from .models import User, UserToken
-from .serializers import OTP, EmailLogin, Login, Member, Profile
+from .serializers import OTP, EmailLogin, Login, Member, Profile, Registration
 
 logger = logging.getLogger(__name__)
+REGISTRATION_SALT = "customer.register"
+REGISTRATION_TTL = 300
+
+
+def registration_digest(token):
+    return (
+        "register:"
+        + salted_hmac(REGISTRATION_SALT, token, algorithm="sha256").hexdigest()
+    )
 
 
 def revoke(user):
@@ -36,7 +46,7 @@ def session(user, data):
     user.save()
     token = user.token
     UserToken.objects.create(User=str(user.pk), authToken=token)
-    return Response(
+    response = Response(
         {
             "token": token,
             "user_id": str(user.pk),
@@ -46,6 +56,13 @@ def session(user, data):
             "user_mobile": user.mobileNumber,
         }
     )
+
+    if user.userRole == "customer":
+        response.data.update(
+            is_registered=True,
+            profile_complete=bool(user.Username and user.mobileNumber),
+        )
+    return response
 
 
 class EmailUnavailable(APIException):
@@ -68,7 +85,11 @@ class Auth(API):
 
     def check_throttles(self, request):
         # Keep email sends on the stricter OTP quota, even on the shared route.
-        if request.method == "POST" and isinstance(request.data, dict):
+        if (
+            self.action == "login"
+            and request.method == "POST"
+            and isinstance(request.data, dict)
+        ):
             if "otp" not in request.data and "password" not in request.data:
                 self.throttle_scope = "otp"
         super().check_throttles(request)
@@ -164,21 +185,28 @@ class Auth(API):
                     expires__gt=timezone.now(),
                     attempts__lt=5,
                 )
+                .exclude(digest__startswith="register:")
                 .first()
             )
             if obj and check_password(f"{email}:{d['otp']}", obj.digest):
                 u = User.objects.select_for_update().filter(email__iexact=email).first()
                 if not u:
-                    ensure(d.get("Username"), "Username is required for registration")
-                    u = User(
-                        Username=d["Username"],
-                        mobileNumber=d.get("mobileNumber"),
-                        email=email,
-                        address=d.get("address", ""),
-                        userRole="customer",
+                    # Consume the OTP without creating an account or an authenticated session.
+                    token = signing.dumps(
+                        {"email": email, "nonce": secrets.token_urlsafe(24)},
+                        salt=REGISTRATION_SALT,
                     )
-                    u.set_unusable_password()
-                    u.save()
+                    obj.digest = registration_digest(token)
+                    obj.expires = timezone.now() + timedelta(seconds=REGISTRATION_TTL)
+                    obj.save(update_fields=["digest", "expires"])
+                    return Response(
+                        {
+                            "is_registered": False,
+                            "email": email,
+                            "registration_token": token,
+                            "expires_in": REGISTRATION_TTL,
+                        }
+                    )
                 ensure(
                     u.isActive and u.userRole == "customer",
                     "Customer login unavailable",
@@ -191,12 +219,55 @@ class Auth(API):
         # Raise after the transaction so failed attempts are committed.
         ensure(False, "Invalid or expired OTP")
 
+    @transaction.atomic
+    def register(self, request):
+        form = Registration(data=request.data)
+        form.is_valid(raise_exception=True)
+        data = form.validated_data
+        token = data["registration_token"]
+        invalid = "Invalid or expired registration token. Verify your email again."
+        try:
+            email = signing.loads(
+                token, salt=REGISTRATION_SALT, max_age=REGISTRATION_TTL
+            )["email"]
+        except signing.BadSignature:
+            ensure(False, invalid)
+        challenge = (
+            Challenge.objects.select_for_update()
+            .filter(
+                mobile=challenge_key(email),
+                digest=registration_digest(token),
+                expires__gt=timezone.now(),
+            )
+            .first()
+        )
+        ensure(challenge is not None, invalid)
+        ensure(
+            not User.objects.filter(email__iexact=email).exists(),
+            "Account already exists. Sign in again.",
+        )
+        ensure(
+            not User.objects.filter(mobileNumber=data["mobileNumber"]).exists(),
+            "Mobile number already in use",
+        )
+        user = User(
+            email=email,
+            Username=data["Username"],
+            mobileNumber=int(data["mobileNumber"]),
+            address=data.get("address", ""),
+            userRole="customer",
+        )
+        user.set_unusable_password()
+        challenge.delete()
+        return session(user, data)
+
 
 class Account(API):
     @transaction.atomic
     def profile(self, request):
         u = request.user
         if request.method == "PATCH":
+            u = User.objects.select_for_update().get(pk=u.pk)
             form = Profile(u, data=request.data, partial=True)
             form.is_valid(raise_exception=True)
             form.save()

@@ -30,14 +30,28 @@ class EmailLogin(s.Serializer):
 
 
 class OTP(EmailLogin):
-    mobileNumber = Mobile(required=False)
     otp = s.RegexField(r"^[0-9]{6}$")
-    Username = s.CharField(max_length=255, required=False)
+    fcmtoken = s.CharField(required=False, allow_blank=True)
+
+
+class Registration(s.Serializer):
+    registration_token = s.CharField(max_length=1024)
+    Username = s.CharField(max_length=255)
+    mobileNumber = Mobile()
     address = s.CharField(required=False, allow_blank=True)
     fcmtoken = s.CharField(required=False, allow_blank=True)
 
 
 class Profile(s.ModelSerializer):
+    mobileNumber = Mobile(required=False)
+
+    def validate_mobileNumber(self, value):
+        ensure(
+            self.instance.userRole == "customer" and self.instance.mobileNumber is None,
+            "Only a missing customer mobile number can be added",
+        )
+        return int(value)
+
     class Meta:
         model = User
         fields = [
@@ -51,7 +65,7 @@ class Profile(s.ModelSerializer):
             "photo",
         ]
         extra_kwargs = {"email": {"required": False}}
-        read_only_fields = ["mobileNumber", "userRole"]
+        read_only_fields = ["userRole"]
 
     def validate_email(self, value):
         ensure(
