@@ -30,8 +30,11 @@ class Crud(
     mixins.UpdateModelMixin,
     API,
 ):
-    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
     lookup_value_regex = "[0-9]+"
+
+    @action(detail=True, methods=["post"], url_path="update")
+    def edit(self, request, pk=None):
+        return self.partial_update(request, pk=pk)
 
 
 class Catalog(Crud):
@@ -41,7 +44,7 @@ class Catalog(Crud):
 
     def initial(self, request, *a, **kw):
         super().initial(request, *a, **kw)
-        if request.method not in ("GET", "HEAD", "OPTIONS"):
+        if request.method == "POST":
             require(request.user, "admin")
 
 
@@ -77,6 +80,10 @@ class Slots(Catalog):
 
 
 class Owned(Crud, mixins.DestroyModelMixin):
+    @action(detail=True, methods=["post"], url_path="delete")
+    def remove(self, request, pk=None):
+        return self.destroy(request, pk=pk)
+
     def get_queryset(self):
         require(self.request.user, "customer")
         return self.serializer_class.Meta.model.objects.filter(owner=self.request.user)
@@ -212,7 +219,7 @@ def stats(q):
 class Screens(API):
     def config(self, request):
         obj = business()
-        if request.method == "PATCH":
+        if request.method == "POST":
             require(request.user, "admin")
             form(s.Business, request, obj, True).save()
         return Response(s.Business(obj, context={"request": request}).data)

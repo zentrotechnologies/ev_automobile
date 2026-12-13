@@ -1,7 +1,6 @@
 from django.db import IntegrityError
 from rest_framework import viewsets
 from rest_framework.exceptions import PermissionDenied, ValidationError
-from rest_framework.metadata import SimpleMetadata
 from rest_framework.response import Response
 from rest_framework.views import exception_handler
 
@@ -44,20 +43,12 @@ def errors(exc, context):
     return response
 
 
-class ActionMetadata(SimpleMetadata):
-    def determine_actions(self, request, view):
-        # Custom actions like login select their form from the submitted payload.
-        if view.serializer_class is None:
-            return {}
-        return super().determine_actions(request, view)
-
-
 class API(viewsets.GenericViewSet):
-    metadata_class = ActionMetadata
+    http_method_names = ("get", "post")
 
     def initial(self, request, *args, **kwargs):
         super().initial(request, *args, **kwargs)
-        if request.method in ("POST", "PATCH", "PUT"):
+        if request.method == "POST":
             ensure(isinstance(request.data, dict), "Expected an object")
 
     def finalize_response(self, request, response, *args, **kwargs):

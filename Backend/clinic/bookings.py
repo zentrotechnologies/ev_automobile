@@ -170,26 +170,30 @@ class Bookings(mixins.ListModelMixin, mixins.RetrieveModelMixin, API):
         record(b, request.user, "received")
         return self.result(b)
 
-    @action(detail=True, methods=["post", "patch"])
+    @action(detail=True, methods=["post"])
     @transaction.atomic
     def job(self, request, pk=None):
         require(request.user, *SERVICE)
         b = self.lock()
-        if request.method == "POST":
-            ensure(b.status == "received", "Check in first. Only one job allowed")
-            form(s.Job, request).save(booking=b)
-            record(b, request.user, "job_created")
-        else:
-            job = self.editable(b)
-            f = form(s.Job, request, job, True)
-            f.save()
-            record(
-                b,
-                request.user,
-                b.status,
-                f.validated_data.get("update", ""),
-                "update" in f.validated_data,
-            )
+        ensure(b.status == "received", "Check in first. Only one job allowed")
+        form(s.Job, request).save(booking=b)
+        record(b, request.user, "job_created")
+        return self.result(b)
+
+    @action(detail=True, methods=["post"], url_path="job/update")
+    @transaction.atomic
+    def edit_job(self, request, pk=None):
+        require(request.user, *SERVICE)
+        b = self.lock()
+        f = form(s.Job, request, self.editable(b), True)
+        f.save()
+        record(
+            b,
+            request.user,
+            b.status,
+            f.validated_data.get("update", ""),
+            "update" in f.validated_data,
+        )
         return self.result(b)
 
     def editable(self, b):
@@ -216,14 +220,16 @@ class Bookings(mixins.ListModelMixin, mixins.RetrieveModelMixin, API):
         return self.result(b)
 
     @action(
-        detail=True, methods=["patch", "delete"], url_path=r"tasks/(?P<task_id>[0-9]+)"
+        detail=True,
+        methods=["post"],
+        url_path=r"tasks/(?P<task_id>[0-9]+)/(?P<operation>update|delete)",
     )
     @transaction.atomic
-    def task(self, request, pk=None, task_id=None):
+    def task(self, request, pk=None, task_id=None, operation=None):
         require(request.user, *SERVICE)
         b = self.lock()
         task = get_object_or_404(self.editable(b).tasks, pk=task_id)
-        if request.method == "DELETE":
+        if operation == "delete":
             task.delete()
         else:
             form(s.Task, request, task, True).save()

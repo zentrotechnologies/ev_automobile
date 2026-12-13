@@ -266,7 +266,7 @@ class Account(API):
     @transaction.atomic
     def profile(self, request):
         u = request.user
-        if request.method == "PATCH":
+        if request.method == "POST":
             u = User.objects.select_for_update().get(pk=u.pk)
             form = Profile(u, data=request.data, partial=True)
             form.is_valid(raise_exception=True)

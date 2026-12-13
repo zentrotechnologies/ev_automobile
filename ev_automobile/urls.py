@@ -5,7 +5,16 @@ from django.contrib import admin
 from django.urls import include, path, re_path
 from rest_framework.routers import SimpleRouter
 
-router = SimpleRouter(trailing_slash=False)
+
+class MobileRouter(SimpleRouter):
+    def get_method_map(self, viewset, method_map):
+        allowed = {
+            k: v for k, v in method_map.items() if k in viewset.http_method_names
+        }
+        return super().get_method_map(viewset, allowed)
+
+
+router = MobileRouter(trailing_slash=False)
 for name, cls in {
     "brands": views.Brands,
     "scooters": views.Scooters,
@@ -22,7 +31,8 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/user/", include("User.urls")),
     path("api/", include(router.urls)),
-    path("api/business", views.Screens.as_view({"get": "config", "patch": "config"})),
+    path("api/business", views.Screens.as_view({"get": "config"})),
+    path("api/business/update", views.Screens.as_view({"post": "config"})),
     path("api/home", views.Screens.as_view({"get": "dashboard"})),
     path("api/customers", views.Screens.as_view({"get": "directory"})),
     path("api/customers/<uuid:pk>", views.Screens.as_view({"get": "directory"})),
