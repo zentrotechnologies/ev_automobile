@@ -1,0 +1,387 @@
+"""Run with EV_DEMO=1. All writes go to Django's temporary test DB."""
+
+import re
+import tempfile
+from datetime import timedelta
+from unittest.mock import patch
+
+from clinic import models as m
+from clinic.test_collection import Collection as Collection
+from django.core import mail
+from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
+from django.test import TestCase, override_settings
+from django.utils import timezone
+from rest_framework.test import APIClient
+from User.models import User
+
+
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
+class Workflows(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_demo")
+
+    def setUp(self):
+        cache.clear()
+        self.customer = self.session("9000000001")
+        self.team = self.session("team@example.com")
+        self.admin = self.session("admin@example.com")
+
+    def email_code(self, email):
+        r = APIClient().post("/api/user/login", {"email": email})
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(mail.outbox[-1].to, [email.lower()])
+        code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
+        self.assertNotIn(code, str(r.data))
+        return code
+
+    def session(self, key):
+        client = APIClient()
+        if "@" in key:
+            r = client.post("/api/user/login", {"email": key, "password": "Demo@123"})
+        else:
+            email = User.objects.get(mobileNumber=key).email
+            r = client.post(
+                "/api/user/login", {"email": email, "otp": self.email_code(email)}
+            )
+        self.assertEqual(r.status_code, 200, r.data)
+        client.credentials(HTTP_AUTHORIZATION="Bearer " + r.data["data"]["token"])
+        return client
+
+    def booking(self, status):
+        return f"/api/bookings/{m.Booking.objects.filter(status=status, vehicle__isnull=False).first().pk}"
+
+    def test_login_logout_rotation(self):
+        other = self.session("9000000001")
+        self.assertEqual(self.customer.get("/api/home").status_code, 401)
+        self.assertEqual(other.post("/api/user/logout").status_code, 200)
+        self.assertEqual(other.get("/api/home").status_code, 401)
+        self.assertEqual(APIClient().get("/api/bookings").status_code, 401)
+        self.assertEqual(
+            APIClient()
+            .post("/api/user/login", {"mobileNumber": "9000000100", "otp": "123456"})
+            .status_code,
+            400,
+        )
+
+    def test_registration_cannot_grant_admin(self):
+        r = APIClient().post(
+            "/api/user/login",
+            {
+                "mobileNumber": "9888888888",
+                "email": "nina@example.com",
+                "otp": self.email_code("nina@example.com"),
+                "Username": "Nina",
+                "userRole": "admin",
+            },
+        )
+        self.assertEqual(r.data["data"]["user_role"], "customer")
+        self.assertEqual(
+            self.customer.post("/api/user/createuser", {}).status_code, 403
+        )
+        self.assertEqual(self.team.get("/api/reports").status_code, 403)
+        self.assertEqual(
+            self.customer.post("/api/brands", {"name": "Test"}).status_code, 403
+        )
+
+    def test_staff_scope_and_deactivation(self):
+        sales = self.session("neha@example.com")
+        self.assertEqual(sales.get(self.booking("ready")).status_code, 404)
+        self.assertEqual(sales.get("/api/bookings?type=services").data["data"], [])
+        user = User.objects.get(email="neha@example.com")
+        r = self.admin.patch(
+            f"/api/user/members/{user.pk}", {"isActive": False}, format="json"
+        )
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(sales.get("/api/home").status_code, 401)
+
+    def test_history_and_notes(self):
+        b = m.Booking.objects.get(status="servicing")
+        url = f"/api/bookings/{b.pk}"
+        r = self.team.patch(
+            url + "/job",
+            {
+                "internal": "Hidden",
+                "diagnosis": "Internal diagnosis",
+                "update": "Ready for inspection",
+            },
+        )
+        self.assertEqual(r.status_code, 200, r.data)
+        data = self.customer.get(url).data["data"]
+        self.assertNotIn("internal", data)
+        self.assertNotIn("diagnosis", data["job"])
+        self.assertEqual(data["job"]["update"], "Ready for inspection")
+        self.assertEqual(
+            self.customer.patch(url + "/job", {"summary": "x"}).status_code, 403
+        )
+        self.assertEqual(
+            self.customer.delete(f"/api/vehicles/{b.vehicle_id}").status_code, 200
+        )
+        self.assertEqual(
+            self.customer.get(url).data["data"]["snapshot"]["model"], "450X"
+        )
+
+    def test_capacity_and_holiday(self):
+        slot = m.Slot.objects.filter(kind="ride").first()
+        slot.capacity = 1
+        slot.save()
+        date = timezone.localdate() + timedelta(days=7)
+        data = {
+            "slot": slot.pk,
+            "scooter": m.Scooter.objects.first().pk,
+            "date": date.isoformat(),
+        }
+        self.assertEqual(self.customer.post("/api/bookings", data).status_code, 200)
+        self.assertEqual(self.customer.post("/api/bookings", data).status_code, 400)
+        data["date"] = (date + timedelta(days=1)).isoformat()
+        self.assertEqual(
+            self.admin.patch(
+                "/api/business", {"holidays": [data["date"]]}, format="json"
+            ).status_code,
+            200,
+        )
+        self.assertEqual(self.customer.post("/api/bookings", data).status_code, 400)
+        data["date"] = "2000-01-01"
+        self.assertEqual(self.customer.post("/api/bookings", data).status_code, 400)
+
+    def test_job_controls(self):
+        url = self.booking("received")
+        self.assertEqual(
+            self.team.post(url + "/update_status", {"status": "accepted"}).status_code,
+            400,
+        )
+        body = {"expected": (timezone.now() + timedelta(days=1)).isoformat()}
+        self.assertEqual(self.team.post(url + "/job", body).status_code, 200)
+        self.assertEqual(self.team.post(url + "/job", body).status_code, 400)
+        self.assertEqual(
+            self.team.post(url + "/update_status", {"status": "ready"}).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.team.post(
+                self.booking("waiting_parts") + "/update_status",
+                {"status": "servicing"},
+            ).status_code,
+            200,
+        )
+
+    def test_acceptance(self):
+        b = m.Booking.objects.get(status="pending_acceptance")
+        url = f"/api/bookings/{b.pk}"
+        owner = self.session(str(b.customer.mobileNumber))
+        body = {"otp": "123456", "confirmed": True}
+        self.assertEqual(self.customer.post(url + "/accept", body).status_code, 404)
+        self.assertEqual(self.team.post(url + "/accept", body).status_code, 403)
+        self.assertEqual(
+            owner.post(url + "/issue", {"remarks": "Missing charger"}).status_code, 200
+        )
+        b.refresh_from_db()
+        self.assertEqual(b.status, "pending_acceptance")
+        self.assertEqual(
+            owner.post(
+                url + "/accept", {"otp": "999999", "confirmed": True}
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            owner.post(
+                url + "/accept", {"otp": "123456", "confirmed": False}
+            ).status_code,
+            400,
+        )
+        self.assertEqual(owner.post(url + "/accept", body).status_code, 200)
+        self.assertEqual(owner.post(url + "/accept", body).status_code, 400)
+        self.assertEqual(self.customer.get(url + "/receipt").status_code, 404)
+        receipt = self.team.get(url + "/receipt")
+        self.assertTrue(b"".join(receipt.streaming_content).startswith(b"%PDF"))
+        owner.patch("/api/user/currentUserDetails", {"Username": "Edited"})
+        self.assertNotEqual(
+            m.Acceptance.objects.get(handover=b.delivery.handover).proof["name"],
+            "Edited",
+        )
+
+    def test_inbox_stream(self):
+        stream = self.customer.get("/api/notifications/stream")
+        it = iter(stream.streaming_content)
+        self.assertIn(b"retry:", next(it))
+        self.assertIn(b"data:", next(it))
+        stream.close()
+        self.customer.post("/api/notifications/read_all")
+        self.assertEqual(
+            self.customer.get("/api/notifications").data["data"]["unread"], 0
+        )
+
+    def test_photos(self):
+        import io
+
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.new("RGB", (12, 12)).save(buf, format="PNG")
+        b = m.Booking.objects.get(status="new", vehicle__isnull=False)
+        client = self.session(str(b.customer.mobileNumber))
+        with tempfile.TemporaryDirectory() as tmp, override_settings(MEDIA_ROOT=tmp):
+            for i in range(6):
+                photo = SimpleUploadedFile(
+                    "test.png", buf.getvalue(), content_type="image/png"
+                )
+                r = client.post(
+                    f"/api/bookings/{b.pk}/photos", {"image": photo, "stage": "problem"}
+                )
+                self.assertEqual(r.status_code, 200 if i < 5 else 400, r.data)
+            url = f"/api/bookings/{b.pk}/photos/{b.photos.first().pk}"
+            self.assertEqual(self.customer.get(url).status_code, 404)
+            self.team.get(url).close()
+
+    @override_settings(EV_DEMO=False)
+    def test_production_otp(self):
+        client = APIClient()
+        payload = {"email": "RAHUL@example.com"}
+        payload["otp"] = self.email_code(payload["email"])
+        self.assertEqual(
+            client.post("/api/user/login", {"email": payload["email"]}).status_code, 400
+        )
+        self.assertEqual(
+            client.post(
+                "/api/user/login", {**payload, "email": "other@example.com"}
+            ).status_code,
+            400,
+        )
+        self.assertEqual(client.post("/api/user/login", payload).status_code, 200)
+        self.assertEqual(client.post("/api/user/login", payload).status_code, 400)
+
+    def test_shared_login_contract(self):
+        client = APIClient()
+        endpoint = "/api/user/login"
+        for legacy in ("sendotp", "verifyotp"):
+            self.assertEqual(client.post("/api/user/" + legacy, {}).status_code, 404)
+        email = "rahul@example.com"
+        response = client.post(endpoint, {"email": email})
+        self.assertEqual(response.data["data"]["channel"], "email")
+        self.assertNotIn("token", response.data["data"])
+        code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
+        self.assertEqual(
+            client.post(
+                endpoint, {"email": email, "otp": code, "password": "x"}
+            ).status_code,
+            400,
+        )
+        customer = client.post(
+            endpoint, {"email": email, "otp": code, "userRole": "admin"}
+        )
+        self.assertEqual(customer.data["data"]["user_role"], "customer")
+        for role in ("admin", "team"):
+            staff = client.post(
+                endpoint, {"email": role + "@example.com", "password": "Demo@123"}
+            )
+            self.assertEqual(staff.data["data"]["user_role"], role)
+            self.assertTrue(staff.data["data"]["token"])
+
+    def test_email_attempts(self):
+        email = "rahul@example.com"
+        code = self.email_code(email)
+        bad = "000000" if code != "000000" else "111111"
+        for _ in range(5):
+            self.assertEqual(
+                APIClient()
+                .post("/api/user/login", {"email": email, "otp": bad})
+                .status_code,
+                400,
+            )
+        self.assertEqual(
+            APIClient()
+            .post("/api/user/login", {"email": email, "otp": code})
+            .status_code,
+            400,
+        )
+
+    def test_email_failure(self):
+        with patch("User.views.send_mail", side_effect=OSError):
+            self.assertEqual(
+                APIClient()
+                .post("/api/user/login", {"email": "test@example.com"})
+                .status_code,
+                503,
+            )
+        self.assertFalse(m.Challenge.objects.exists())
+
+    def test_email_expiry_and_staff_isolation(self):
+        for email in ["team@example.com", "rahul@example.com"]:
+            code = self.email_code(email)
+            if email.startswith("rahul"):
+                m.Challenge.objects.update(
+                    expires=timezone.now() - timedelta(seconds=1)
+                )
+            self.assertEqual(
+                APIClient()
+                .post("/api/user/login", {"email": email, "otp": code})
+                .status_code,
+                400,
+            )
+
+    def test_admin_catalog_and_staff(self):
+        for resource, data in [
+            ("brands", {"name": "Demo EV"}),
+            ("scooters", {"name": "Commuter", "description": "City rides"}),
+            ("slots", {"time": "09:15", "kind": "visit", "capacity": 1}),
+            ("problems", {"name": "Tyre issue"}),
+        ]:
+            url = "/api/" + resource
+            r = self.admin.post(url, data, format="json")
+            self.assertEqual(r.status_code, 201, r.data)
+            detail = url + "/" + str(r.data["data"]["id"])
+            self.assertEqual(
+                self.admin.patch(detail, {"active": False}, format="json").status_code,
+                200,
+            )
+            self.assertEqual(self.customer.get(detail).status_code, 404)
+        new = {
+            "email": "new@example.com",
+            "mobileNumber": "9876543210",
+            "password": "Example123!",
+            "userRole": "service",
+            "Username": "New",
+        }
+        r = self.admin.post("/api/user/createuser", new, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        r = APIClient().post(
+            "/api/user/login",
+            {"mobileNumber": new["mobileNumber"], "password": new["password"]},
+        )
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertIsNone(User.objects.get(email=new["email"]).textPassword)
+
+    def test_reject_other_vehicle_and_duplicate_delivery(self):
+        b = m.Booking.objects.get(status="ready")
+        future = (timezone.localdate() + timedelta(days=5)).isoformat()
+        r = self.customer.post(
+            "/api/bookings",
+            {
+                "slot": m.Slot.objects.filter(kind="visit").first().pk,
+                "date": future,
+                "vehicle": b.vehicle_id,
+                "problems": [1],
+            },
+            format="json",
+        )
+        self.assertEqual(r.status_code, 400)
+        owner = self.session(str(b.customer.mobileNumber))
+        url = f"/api/bookings/{b.pk}/delivery"
+        payload = {
+            "date": future,
+            "slot": m.Slot.objects.filter(kind="collection").first().pk,
+        }
+        self.assertEqual(owner.post(url, payload).status_code, 200)
+        self.assertEqual(owner.post(url, payload).status_code, 400)
+
+    def test_reset_demo(self):
+        self.assertEqual(
+            self.team.post("/api/demo/reset", {"confirm": "RESET DEMO"}).status_code,
+            403,
+        )
+        self.assertEqual(self.admin.post("/api/demo/reset", {}).status_code, 400)
+        r = self.admin.post("/api/demo/reset", {"confirm": "RESET DEMO"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(m.Booking.objects.count(), 29)

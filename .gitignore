@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+*.sqlite3*
+.env
+media/
+*.zip
+static/assets/fbjson/
+collected_static/
+.ruff_cache/
+.local-key
+static/admin/
+
+# Local legacy invoice-tracking integrations
+/firebase.py
+/helpers/validations.py
+
