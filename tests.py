@@ -331,6 +331,15 @@ class Workflows(TestCase):
         self.assertEqual(client.post("/api/user/login", payload).status_code, 200)
         self.assertEqual(client.post("/api/user/login", payload).status_code, 400)
 
+    def test_auth_options(self):
+        client = APIClient()
+        for endpoint in ("login", "register"):
+            response = client.options(f"/api/user/{endpoint}")
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("POST", response["Allow"])
+        self.assertIn("registration_token", response.data["data"]["actions"]["POST"])
+        self.assertEqual(self.customer.options("/api/user/logout").status_code, 200)
+
     def test_shared_login_contract(self):
         client = APIClient()
         endpoint = "/api/user/login"
