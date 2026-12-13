@@ -1,0 +1,68 @@
+import unittest
+from unittest.mock import call, patch
+
+import ev_release as deploy
+
+
+class ReleaseChecks(unittest.TestCase):
+    def test_only_trusted_main_run(self):
+        run = dict(
+            head_sha="abc",
+            head_branch="main",
+            path=deploy.WORKFLOW,
+            event="push",
+            head_repository=dict(full_name=deploy.REPOSITORY),
+            id=1,
+            status="completed",
+            conclusion="success",
+        )
+        self.assertTrue(deploy.passed([run], "abc"))
+        self.assertFalse(deploy.passed([], "abc"))
+        for diff in [
+            dict(head_sha="def"),
+            dict(head_branch="other"),
+            dict(event="pull_request"),
+            dict(head_repository=None),
+            dict(path="other.yml"),
+            dict(status="in_progress"),
+            dict(conclusion="failure"),
+        ]:
+            self.assertFalse(deploy.passed([{**run, **diff}], "abc"))
+        self.assertFalse(
+            deploy.passed([run, {**run, "id": 2, "conclusion": "failure"}], "abc")
+        )
+
+    @patch.object(deploy, "restart", side_effect=[RuntimeError("health"), None])
+    @patch.object(deploy, "link")
+    @patch.object(deploy, "CURRENT")
+    def test_failed_health_restores_previous(self, current, link, restart):
+        with self.assertRaisesRegex(RuntimeError, "health"):
+            deploy.publish("candidate")
+        self.assertEqual(
+            link.call_args_list,
+            [call("candidate", current), call(current.resolve.return_value, current)],
+        )
+        self.assertEqual(restart.call_count, 2)
+
+    @patch.object(deploy, "CURRENT")
+    @patch.object(deploy, "run")
+    @patch.object(deploy, "approved", return_value=False)
+    @patch.object(deploy, "tip", return_value="candidate")
+    def test_skip_failed_ci(self, tip, approved, run, current):
+        deploy.update()
+        run.assert_not_called()
+
+    @patch.object(deploy, "CURRENT")
+    @patch.object(deploy, "run")
+    @patch.object(deploy, "approved", return_value=True)
+    @patch.object(deploy, "tip", side_effect=["candidate", "newer"])
+    @patch.object(deploy, "git", return_value="candidate")
+    @patch.object(deploy, "build", return_value="release")
+    @patch.object(deploy, "publish")
+    @patch.object(deploy.shutil, "rmtree")
+    def test_branch_advanced(
+        self, remove, publish, build, git, tip, approved, run, current
+    ):
+        deploy.update()
+        publish.assert_not_called()
+        remove.assert_called_once_with("release")
