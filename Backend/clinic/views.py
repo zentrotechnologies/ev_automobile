@@ -181,39 +181,135 @@ class Notices(mixins.ListModelMixin, API):
         )
 
 
-def stats(q):
-    today = timezone.localdate()
+def stats(q, today=None):
+    today = today or timezone.localdate()
     rides = q.filter(scooter__isnull=False)
     services = q.filter(vehicle__isnull=False)
 
     def counts(query):
         return dict(query.values_list("status").annotate(total=Count("id")))
 
+    ride_counts = counts(rides)
+    service_counts = counts(services)
     return {
-        "rides": counts(rides),
-        "services": counts(services),
-        "total_rides": rides.count(),
-        "total_services": services.count(),
-        "converted": rides.filter(converted=True).count(),
-        "upcoming": rides.filter(date__gte=today).exclude(status__in=FINISHED).count(),
-        "followups": rides.filter(status__in=["new", "rescheduled"]).count(),
-        "today_rides": rides.filter(date=today).exclude(status="cancelled").count(),
-        "today_services": services.filter(date=today)
-        .exclude(status="cancelled")
-        .count(),
-        "pending_pickups": services.filter(pickup__isnull=False, checkin__isnull=True)
-        .exclude(status="cancelled")
-        .count(),
-        "active_jobs": services.filter(job__isnull=False)
-        .exclude(status="accepted")
-        .count(),
-        "under_service": services.filter(
-            status__in=["inspection", "servicing", "waiting_parts", "quality_check"]
-        ).count(),
-        "pending_deliveries": services.filter(delivery__isnull=False)
-        .exclude(status="accepted")
-        .count(),
+        "rides": ride_counts,
+        "services": service_counts,
+        "total_rides": sum(ride_counts.values()),
+        "total_services": sum(service_counts.values()),
+        "followups": ride_counts.get("new", 0) + ride_counts.get("rescheduled", 0),
+        "under_service": sum(
+            service_counts.get(status, 0)
+            for status in ("inspection", "servicing", "waiting_parts", "quality_check")
+        ),
+        **rides.aggregate(
+            converted=Count("id", filter=Q(converted=True)),
+            upcoming=Count("id", filter=Q(date__gte=today) & ~Q(status__in=FINISHED)),
+            today_rides=Count("id", filter=Q(date=today) & ~Q(status="cancelled")),
+        ),
+        **services.aggregate(
+            today_services=Count("id", filter=Q(date=today) & ~Q(status="cancelled")),
+            pending_pickups=Count(
+                "id",
+                filter=Q(pickup__isnull=False, checkin__isnull=True)
+                & ~Q(status="cancelled"),
+            ),
+            active_jobs=Count(
+                "id", filter=Q(job__isnull=False) & ~Q(status="accepted")
+            ),
+            pending_deliveries=Count(
+                "id", filter=Q(delivery__isnull=False) & ~Q(status="accepted")
+            ),
+        ),
     }
+
+
+def dashboard_cards(totals):
+    rides, services = totals["rides"], totals["services"]
+    return {
+        "sales_overview": {
+            "new_test_ride_leads": rides.get("new", 0),
+            "today_test_rides": totals["today_rides"],
+            "pending_followups": totals["followups"],
+            "completed_rides": rides.get("completed", 0),
+        },
+        "ev_clinic_overview": {
+            "new_bookings": services.get("new", 0),
+            "pickups": totals["pending_pickups"],
+            "in_service": totals["under_service"],
+            "ready": services.get("ready", 0),
+            "deliveries": totals["pending_deliveries"],
+            "completed": services.get("accepted", 0),
+        },
+    }
+
+
+SCHEDULE_LABELS = {
+    "ride": "Test Ride",
+    "visit": "Clinic Visit",
+    "pickup": "Pickup",
+    "drop": "Delivery",
+    "collection": "Collection",
+}
+
+
+def daily_schedule(q, today):
+    schedule = []
+    bookings = (
+        q.exclude(status__in=FINISHED)
+        .filter(Q(date=today) | Q(delivery__date=today))
+        .select_related(
+            "slot",
+            "customer",
+            "delivery__slot",
+            "pickup",
+            "job",
+            "scooter",
+            "vehicle__brand",
+        )
+        .order_by("pk")
+    )
+    for b in bookings:
+        if b.scooter_id:
+            vehicle = b.snapshot.get("name") or b.scooter.name
+        else:
+            brand = b.snapshot.get("brand_name") or b.vehicle.brand.name
+            model = b.snapshot.get("model") or b.vehicle.model
+            vehicle = f"{brand} {model}"
+        job = getattr(b, "job", None)
+        for item in (b, getattr(b, "delivery", None)):
+            if not item or item.date != today:
+                continue
+            kind = item.slot.kind
+            status_label = b.status.replace("_", " ").title()
+            if (
+                kind == "pickup"
+                and getattr(getattr(b, "pickup", None), "assigned_id", None)
+                and b.status
+                in (
+                    "new",
+                    "confirmed",
+                    "rescheduled",
+                    "pickup_confirmed",
+                    "pickup_scheduled",
+                )
+            ):
+                status_label = "Assigned"
+            schedule.append(
+                {
+                    "booking": b.pk,
+                    "reference": b.reference,
+                    "customer": b.customer.Username,
+                    "time": item.slot.time,
+                    "kind": kind,
+                    "status": b.status,
+                    "vehicle_name": vehicle,
+                    "job_card_reference": job.reference if job else None,
+                    "time_label": item.slot.time.strftime("%I:%M %p"),
+                    "kind_label": SCHEDULE_LABELS[kind],
+                    "status_label": status_label,
+                }
+            )
+    return sorted(schedule, key=lambda entry: entry["time"])
 
 
 class Screens(API):
@@ -243,26 +339,11 @@ class Screens(API):
                 active, many=True, context={"request": request}
             ).data
         else:
-            schedule = []
             today = timezone.localdate()
-            for b in (
-                q.exclude(status__in=FINISHED)
-                .filter(Q(date=today) | Q(delivery__date=today))
-                .select_related("slot", "customer", "delivery__slot")
-            ):
-                for item in (b, getattr(b, "delivery", None)):
-                    if item and item.date == today:
-                        schedule.append(
-                            {
-                                "booking": b.pk,
-                                "reference": b.reference,
-                                "customer": b.customer.Username,
-                                "time": item.slot.time,
-                                "kind": item.slot.kind,
-                                "status": b.status,
-                            }
-                        )
-            data.update(stats(q), schedule=sorted(schedule, key=lambda i: i["time"]))
+            totals = stats(q, today)
+            data.update(
+                totals, **dashboard_cards(totals), schedule=daily_schedule(q, today)
+            )
         return Response(data)
 
     def directory(self, request, pk=None):

@@ -289,6 +289,74 @@ class Workflows(TestCase):
             "Edited",
         )
 
+    def test_operations_dashboard(self):
+        m.Booking.objects.filter(status="pickup_scheduled").update(
+            date=timezone.localdate()
+        )
+        for client in (self.admin, self.team):
+            response = client.get("/api/home")
+            self.assertEqual(response.status_code, 200, response.data)
+            data = response.json()["data"]
+            self.assertEqual(
+                data["sales_overview"],
+                {
+                    "new_test_ride_leads": 2,
+                    "today_test_rides": 2,
+                    "pending_followups": 4,
+                    "completed_rides": 4,
+                },
+            )
+            self.assertEqual(
+                data["ev_clinic_overview"],
+                {
+                    "new_bookings": 1,
+                    "pickups": 2,
+                    "in_service": 4,
+                    "ready": 1,
+                    "deliveries": 5,
+                    "completed": 2,
+                },
+            )
+            self.assertEqual(data["total_rides"], 12)
+            self.assertEqual(data["total_services"], 17)
+            schedule = data["schedule"]
+            times = [row["time"] for row in schedule]
+            self.assertEqual(times, sorted(times))
+            by_kind = {row["kind"]: row for row in schedule}
+            self.assertEqual(by_kind["pickup"]["status_label"], "Assigned")
+            self.assertEqual(by_kind["ride"]["kind_label"], "Test Ride")
+            self.assertIsNone(by_kind["ride"]["job_card_reference"])
+            self.assertEqual(by_kind["drop"]["kind_label"], "Delivery")
+            self.assertTrue(by_kind["drop"]["job_card_reference"].startswith("JC-"))
+            for row in schedule:
+                self.assertTrue(row["vehicle_name"])
+                self.assertRegex(row["time_label"], r"^\d{2}:\d{2} (AM|PM)$")
+                self.assertNotIn(row["status"], ("completed", "cancelled", "accepted"))
+
+    def test_dashboard_visibility_and_empty_counts(self):
+        customer = self.customer.get("/api/home").data["data"]
+        self.assertNotIn("sales_overview", customer)
+        self.assertNotIn("ev_clinic_overview", customer)
+        for role, hidden in (
+            ("sales", "ev_clinic_overview"),
+            ("service", "sales_overview"),
+        ):
+            User.objects.filter(email="team@example.com").update(userRole=role)
+            data = self.team.get("/api/home").data["data"]
+            self.assertTrue(all(value == 0 for value in data[hidden].values()))
+            self.assertTrue(
+                all(
+                    (row["kind"] == "ride") == (role == "sales")
+                    for row in data["schedule"]
+                )
+            )
+        m.Booking.objects.all().delete()
+        data = self.admin.get("/api/home").data["data"]
+        self.assertEqual(data["schedule"], [])
+        for group, size in (("sales_overview", 4), ("ev_clinic_overview", 6)):
+            self.assertEqual(len(data[group]), size)
+            self.assertEqual(set(data[group].values()), {0})
+
     def test_inbox_stream(self):
         stream = self.customer.get("/api/notifications/stream")
         it = iter(stream.streaming_content)

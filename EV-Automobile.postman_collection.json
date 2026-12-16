@@ -2967,7 +2967,7 @@
                   ]
                 },
                 "header": [],
-                "description": "Demo step 095."
+                "description": "Demo step 095. Operations dashboard. sales_overview and ev_clinic_overview contain all ten card counts, including zeros. Follow-ups count new and rescheduled rides. Completed services count accepted handovers. Today's schedule uses Asia/Kolkata time and includes vehicle_name, job_card_reference, time_label, kind_label and status_label."
               },
               "event": [
                 {
@@ -2978,7 +2978,46 @@
                       "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                       "const result = pm.response.json();",
                       "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                      "const payload = result.data;"
+                      "const payload = result.data;",
+                      "pm.test(\"sales_overview cards\", () => { for (const key of [\"new_test_ride_leads\", \"today_test_rides\", \"pending_followups\", \"completed_rides\"]) pm.expect(payload.sales_overview[key]).to.be.a(\"number\").and.at.least(0); });",
+                      "pm.test(\"ev_clinic_overview cards\", () => { for (const key of [\"new_bookings\", \"pickups\", \"in_service\", \"ready\", \"deliveries\", \"completed\"]) pm.expect(payload.ev_clinic_overview[key]).to.be.a(\"number\").and.at.least(0); });",
+                      "pm.test(\"Schedule details\", () => { for (const row of payload.schedule) pm.expect(row).to.include.all.keys(\"vehicle_name\", \"job_card_reference\", \"time_label\", \"kind_label\", \"status_label\"); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Admin dashboard and today's schedule",
+              "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/home",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{adminToken}}"
+                    }
+                  ]
+                },
+                "header": [],
+                "description": "Operations dashboard. sales_overview and ev_clinic_overview contain all ten card counts, including zeros. Follow-ups count new and rescheduled rides. Completed services count accepted handovers. Today's schedule uses Asia/Kolkata time and includes vehicle_name, job_card_reference, time_label, kind_label and status_label."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                      "const payload = result.data;",
+                      "pm.test(\"sales_overview cards\", () => { for (const key of [\"new_test_ride_leads\", \"today_test_rides\", \"pending_followups\", \"completed_rides\"]) pm.expect(payload.sales_overview[key]).to.be.a(\"number\").and.at.least(0); });",
+                      "pm.test(\"ev_clinic_overview cards\", () => { for (const key of [\"new_bookings\", \"pickups\", \"in_service\", \"ready\", \"deliveries\", \"completed\"]) pm.expect(payload.ev_clinic_overview[key]).to.be.a(\"number\").and.at.least(0); });",
+                      "pm.test(\"Schedule details\", () => { for (const row of payload.schedule) pm.expect(row).to.include.all.keys(\"vehicle_name\", \"job_card_reference\", \"time_label\", \"kind_label\", \"status_label\"); });"
                     ]
                   }
                 }
