@@ -343,7 +343,14 @@
                 "method": "POST",
                 "url": "{{baseUrl}}/user/register",
                 "auth": {
-                  "type": "noauth"
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{registrationToken}}",
+                      "type": "string"
+                    }
+                  ]
                 },
                 "header": [
                   {
@@ -353,14 +360,14 @@
                 ],
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"registration_token\": \"{{registrationToken}}\",\n  \"Username\": \"{{customerName}}\",\n  \"mobileNumber\": \"{{customerMobile}}\",\n  \"address\": \"{{customerAddress}}\"\n}",
+                  "raw": "{\n  \"Username\": \"{{customerName}}\",\n  \"mobileNumber\": \"{{customerMobile}}\",\n  \"address\": \"{{customerAddress}}\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
                     }
                   }
                 },
-                "description": "Only when is_registered is false. The verified email is bound to registrationToken. Set customerName and customerMobile, and optionally customerAddress."
+                "description": "For new customers only. Verify email OTP first. Postman automatically sends the one-time registration token as Bearer authorization. Enter name, mobile and optional address within five minutes."
               },
               "event": [
                 {

@@ -221,7 +221,18 @@ class Auth(API):
 
     @transaction.atomic
     def register(self, request):
-        form = Registration(data=request.data)
+        data = request.data.copy()
+        authorization = request.headers.get("Authorization", "")
+        if authorization:
+            scheme, _, token = authorization.partition(" ")
+            ensure(
+                scheme.lower() == "bearer" and token,
+                "Invalid registration authorization",
+            )
+            data["registration_token"] = token
+        # Older mobile clients still send the verified token in the body.
+        ensure(data.get("registration_token"), "Verify your email before registering.")
+        form = Registration(data=data)
         form.is_valid(raise_exception=True)
         data = form.validated_data
         token = data["registration_token"]

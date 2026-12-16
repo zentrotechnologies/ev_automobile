@@ -101,6 +101,11 @@ class Workflows(TestCase):
             client.post(url, {**body, "mobileNumber": "9000000001"}).status_code, 400
         )
         self.assertEqual(client.post(url, {**body, "Username": ""}).status_code, 400)
+        del body["registration_token"]
+        self.assertEqual(client.post(url, body).status_code, 400)
+        client.credentials(HTTP_AUTHORIZATION="Bearer " + token + "x")
+        self.assertEqual(client.post(url, body).status_code, 400)
+        client.credentials(HTTP_AUTHORIZATION="Bearer " + token)
         r = client.post(url, body)
         self.assertEqual(r.status_code, 200, r.data)
         self.assertTrue(r.data["data"]["is_registered"])
