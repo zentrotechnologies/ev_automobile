@@ -289,6 +289,181 @@ class Workflows(TestCase):
             "Edited",
         )
 
+    def test_sales_dates_and_booking_permissions(self):
+        today = timezone.localdate()
+        ride = m.Booking.objects.filter(scooter__isnull=False, status="new").first()
+        lead = ride.lead
+        url = f"/api/leads/{lead.pk}"
+        m.Lead.objects.filter(pk=lead.pk).update(
+            next_followup_date=today - timedelta(days=1)
+        )
+        self.assertEqual(
+            self.admin.get("/api/leads?followup=overdue").json()["data"][0]["id"],
+            lead.pk,
+        )
+        self.assertEqual(self.team.get("/api/home").json()["data"]["followups"], 1)
+        self.assertEqual(
+            self.admin.get("/api/leads?next_followup_date=" + str(today)).json()[
+                "data"
+            ],
+            [],
+        )
+        self.assertEqual(
+            self.team.post(
+                url + "/update", {"status": "cancelled", "remarks": "Changed plans"}
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.team.get("/api/leads?followup=pending").json()["data"], []
+        )
+        self.assertEqual(
+            self.admin.post(
+                "/api/sales",
+                {"lead": lead.pk, "scooter": ride.scooter_id, "amount": "2000"},
+            ).status_code,
+            400,
+        )
+        sales = self.session("neha@example.com")
+        service = m.Booking.objects.get(status="pickup_scheduled")
+        member = str(User.objects.get(email="team@example.com").pk)
+        self.assertEqual(
+            sales.post(url + "/update", {"assigned": member}).status_code, 403
+        )
+        self.assertEqual(
+            self.team.post(
+                f"/api/bookings/{service.pk}/update_status", {"assigned": member}
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.admin.post(
+                f"/api/bookings/{service.pk}/update_status", {"assigned": member}
+            ).status_code,
+            200,
+        )
+
+    def test_walkin_followups_sale(self):
+        today = timezone.localdate()
+        scooter = m.Scooter.objects.first().pk
+        body = {
+            "name": "Walk in",
+            "mobile": "9998887776",
+            "scooter": scooter,
+            "next_followup_date": today.isoformat(),
+        }
+        count = User.objects.count()
+        result = self.team.post("/api/leads", body, format="json")
+        self.assertEqual(result.status_code, 200, result.data)
+        lead = result.data["data"]["id"]
+        self.assertEqual(User.objects.count(), count)
+        url = f"/api/leads/{lead}"
+        self.assertEqual(self.customer.get(url).status_code, 403)
+        self.assertEqual(self.customer.get("/api/sales").status_code, 403)
+        self.assertEqual(
+            self.team.get("/api/home").data["data"]["sales_overview"][
+                "pending_followups"
+            ],
+            1,
+        )
+        self.assertEqual(
+            self.team.get("/api/leads?followup=today").data["data"][0]["id"], lead
+        )
+        entry = {
+            "notes": "Call after lunch",
+            "next_followup_date": (today - timedelta(days=1)).isoformat(),
+        }
+        self.assertEqual(self.team.post(url + "/followups", entry).status_code, 400)
+        entry["next_followup_date"] = (today + timedelta(days=2)).isoformat()
+        self.assertEqual(self.team.post(url + "/followups", entry).status_code, 200)
+        self.assertEqual(
+            self.admin.get(url + "/followups").data["data"][0]["notes"], entry["notes"]
+        )
+        self.assertEqual(
+            self.team.get("/api/leads?followup=upcoming").data["data"][0]["id"], lead
+        )
+        self.assertEqual(
+            self.team.post(
+                url + "/followups",
+                {"notes": "No further contact", "next_followup_date": None},
+                format="json",
+            ).status_code,
+            200,
+        )
+        self.assertEqual(self.team.get("/api/leads?followup=pending").data["data"], [])
+        self.team.post(url + "/followups", entry)
+        sale = {"lead": lead, "amount": "75000.00", "scooter": scooter}
+        self.assertEqual(
+            self.team.post("/api/sales", {**sale, "amount": "0"}).status_code, 400
+        )
+        r = self.team.post("/api/sales", sale)
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(self.team.post("/api/sales", sale).status_code, 400)
+        self.assertEqual(
+            self.team.get("/api/sales").data["data"][0]["amount"], "75000.00"
+        )
+        self.assertTrue(self.team.get(url).data["data"]["converted"])
+        self.assertEqual(self.team.post(url + "/followups", entry).status_code, 400)
+        self.assertEqual(self.team.get("/api/leads?followup=pending").data["data"], [])
+        self.assertEqual(
+            self.team.get("/api/leads?status=converted").data["data"][0]["id"], lead
+        )
+
+    def test_lead_admin_assignment(self):
+        staff = self.admin.get("/api/bookings/sales_members").json()["data"]
+        self.assertTrue(all(u["userRole"] in ("sales", "admin", "team") for u in staff))
+        self.assertEqual(self.team.get("/api/bookings/sales_members").status_code, 403)
+        target = next(u["id"] for u in staff if u["userRole"] == "sales")
+        assign = {"assigned": target}
+        body = {
+            "name": "Test",
+            "mobile": "8887776665",
+            "scooter": m.Scooter.objects.first().pk,
+            **assign,
+        }
+        self.assertEqual(self.team.post("/api/leads", body).status_code, 403)
+        walkin = self.admin.post("/api/leads", body).json()["data"]
+        self.assertEqual(walkin["assigned"], target)
+        self.assertEqual(
+            self.team.post(f"/api/leads/{walkin['id']}/update", assign).status_code, 403
+        )
+        ride = next(
+            x
+            for x in self.team.get("/api/leads?status=new").json()["data"]
+            if x["booking"]
+        )
+        url = f"/api/leads/{ride['id']}"
+        old = f"/api/bookings/{ride['booking']}"
+        for path in (url + "/update", old + "/update_status"):
+            self.assertEqual(
+                self.team.post(path, {**assign, "status": "confirmed"}).status_code, 403
+            )
+            self.assertEqual(self.admin.post(path, assign).status_code, 200)
+        self.assertTrue(self.admin.get(url).json()["data"]["can_assign"])
+        self.assertFalse(self.team.get(url).json()["data"]["can_assign"])
+        for status in ("confirmed", "completed"):
+            self.assertEqual(
+                self.team.post(url + "/update", {"status": status}).status_code, 200
+            )
+        result = self.team.post(
+            url + "/followups",
+            {
+                "notes": "Private offer",
+                "next_followup_date": timezone.localdate().isoformat(),
+            },
+        )
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertNotIn("Private offer", str(self.team.get(old).json()))
+        self.assertEqual(
+            self.team.post(url + "/update", {"converted": True}).status_code, 200
+        )
+        self.assertEqual(
+            self.team.get("/api/leads?followup=pending").json()["data"], []
+        )
+        User.objects.filter(email="team@example.com").update(userRole="service")
+        self.assertEqual(self.team.get("/api/leads").status_code, 403)
+        self.assertEqual(self.team.get("/api/sales").status_code, 403)
+
     def test_operations_dashboard(self):
         m.Booking.objects.filter(status="pickup_scheduled").update(
             date=timezone.localdate()
@@ -302,7 +477,7 @@ class Workflows(TestCase):
                 {
                     "new_test_ride_leads": 2,
                     "today_test_rides": 2,
-                    "pending_followups": 4,
+                    "pending_followups": 0,
                     "completed_rides": 4,
                 },
             )

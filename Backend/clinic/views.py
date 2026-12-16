@@ -19,7 +19,8 @@ from User.serializers import Profile
 from . import models as m
 from . import serializers as s
 from .bookings import form, search, visible
-from .common import API, TEAM, ensure, require
+from .common import API, SALES, TEAM, ensure, require
+from .sales import PENDING
 from .workflow import FINISHED, business, remaining
 
 
@@ -229,7 +230,7 @@ def dashboard_cards(totals):
         "sales_overview": {
             "new_test_ride_leads": rides.get("new", 0),
             "today_test_rides": totals["today_rides"],
-            "pending_followups": totals["followups"],
+            "pending_followups": totals["pending_followups"],
             "completed_rides": rides.get("completed", 0),
         },
         "ev_clinic_overview": {
@@ -341,6 +342,13 @@ class Screens(API):
         else:
             today = timezone.localdate()
             totals = stats(q, today)
+            # Count scheduled contacts, including walk-ins and completed test rides.
+            pending = (
+                m.Lead.objects.filter(PENDING)
+                if u.userRole in SALES
+                else m.Lead.objects.none()
+            )
+            totals["followups"] = totals["pending_followups"] = pending.count()
             data.update(
                 totals, **dashboard_cards(totals), schedule=daily_schedule(q, today)
             )

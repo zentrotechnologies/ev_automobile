@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models as m
 from django.utils import timezone
@@ -251,3 +253,44 @@ class Challenge(m.Model):
     digest = m.CharField(max_length=255)
     expires = m.DateTimeField()
     attempts = m.PositiveSmallIntegerField(default=0)
+
+
+class Lead(Record):
+    # Test rides keep their contact, assignment, status and notes on Booking.
+    booking = m.OneToOneField(Booking, null=True, blank=True, on_delete=m.CASCADE)
+    name = m.CharField(max_length=255, blank=True)
+    mobile = m.CharField(max_length=10, blank=True, db_index=True)
+    scooter = m.ForeignKey(Scooter, null=True, blank=True, on_delete=m.PROTECT)
+    assigned = staff()
+    internal = m.TextField(blank=True)
+    status = m.CharField(max_length=20, default="new")
+    converted = m.BooleanField(default=False)
+    reason = m.TextField(blank=True)
+    created_by = staff()
+    next_followup_date = m.DateField(null=True, blank=True, db_index=True)
+
+    @property
+    def reference(self):
+        return self.booking.reference if self.booking_id else self.ref("LD")
+
+
+class FollowUp(Record):
+    lead = m.ForeignKey(Lead, related_name="followups", on_delete=m.CASCADE)
+    actor = staff()
+    notes = m.TextField()
+    next_followup_date = m.DateField(null=True, blank=True)
+
+
+class Sale(Record):
+    lead = m.OneToOneField(Lead, on_delete=m.PROTECT)
+    scooter = m.ForeignKey(Scooter, on_delete=m.PROTECT)
+    amount = m.DecimalField(
+        max_digits=12, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))]
+    )
+    date = m.DateField(db_index=True)
+    notes = m.TextField(blank=True)
+    actor = staff()
+
+    @property
+    def reference(self):
+        return self.ref("SL")

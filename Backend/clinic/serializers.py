@@ -196,6 +196,15 @@ class Activity(model_form(m.Activity)):
     actor_name = s.CharField(source="actor.Username", default=None, read_only=True)
 
 
+RIDE_LABELS = {
+    "new": "New Booking",
+    "confirmed": "Confirmed",
+    "completed": "Test Ride Completed",
+    "cancelled": "Cancelled",
+    "rescheduled": "Rescheduled",
+}
+
+
 class Booking(model_form(m.Booking)):
     reference = s.ReadOnlyField()
     customer = Profile(read_only=True)
@@ -224,6 +233,10 @@ class Booking(model_form(m.Booking)):
     def to_representation(self, obj):
         d = super().to_representation(obj)
         d["customer"].pop("photo", None)
+        if obj.scooter_id:
+            d["status_label"] = RIDE_LABELS.get(obj.status, obj.status)
+            d["scooter_name"] = obj.snapshot.get("name") or obj.scooter.name
+            d["time_label"] = obj.slot.time.strftime("%I:%M %p")
         if self.context["request"].user.userRole == "customer":
             for k in ("internal", "converted"):
                 d.pop(k, None)

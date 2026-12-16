@@ -7,6 +7,7 @@ from rest_framework import mixins
 from rest_framework import serializers as fields
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from User.models import User
 
 from . import models as m
 from . import serializers as s
@@ -59,6 +60,7 @@ class Bookings(mixins.ListModelMixin, mixins.RetrieveModelMixin, API):
         if self.action in ("retrieve", "list"):
             q = q.select_related(
                 "customer",
+                "scooter",
                 "slot",
                 "assigned",
                 "pickup",
@@ -109,6 +111,14 @@ class Bookings(mixins.ListModelMixin, mixins.RetrieveModelMixin, API):
                 q = q.filter(status="cancelled")
             q = search(q, p.get("q"))
         return q.order_by("-created")
+
+    @action(detail=False, methods=["get"], url_path="sales_members")
+    def sales_members(self, request):
+        require(request.user, "admin")
+        members = User.objects.filter(isActive=True, userRole__in=SALES).order_by(
+            "Username", "pk"
+        )
+        return Response(list(members.values("id", "Username", "userRole")))
 
     def lock(self):
         return get_object_or_404(

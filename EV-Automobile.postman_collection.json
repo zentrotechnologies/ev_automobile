@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Shree Samarth EV - Mobile API",
-    "description": "Use GET for reads and POST for all changes. Updates end in /update and removals end in /delete.\n\nChoose a role and screen, then send individual requests. Set baseUrl to your server including /api. All roles sign in through POST /user/login.\n\nCustomer: request the code with customerEmail, set loginOtp and verify. If is_registered is false, set customerName and customerMobile, then send Complete registration within five minutes. Address is optional. If is_registered is true but profile_complete is false, use Complete existing profile. Otherwise go to Home.\n\nAdmin & Staff: sign in with email and password. Admin requests use adminToken and staff requests use teamToken. Each login saves a separate JWT.\n\nDemo step numbers in request descriptions show the cross-role sequence. Use one journey at a time because booking, vehicle and task variables are shared. Set booking to the test ride ID before marking a lead converted. Send requests individually as the folders include alternative actions and deletions.",
+    "description": "Use GET for reads and POST for all changes. Updates end in /update and removals end in /delete.\n\nChoose a role and screen, then send individual requests. Set baseUrl to your server including /api. All roles sign in through POST /user/login.\n\nCustomer: request the code with customerEmail, set loginOtp and verify. If is_registered is false, set customerName and customerMobile, then send Complete registration within five minutes. Address is optional. If is_registered is true but profile_complete is false, use Complete existing profile. Otherwise go to Home.\n\nAdmin & Staff: sign in with email and password. Admin requests use adminToken and staff requests use teamToken. Each login saves a separate JWT.\n\nDemo step numbers in request descriptions show the cross-role sequence. Use one journey at a time because booking, vehicle and task variables are shared. For sales use the lead ID returned by /leads, not the ride or service booking ID. Set nextFollowupDate as YYYY-MM-DD. Only admins can change assigned. Send requests individually as the folders include alternative actions and deletions.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -229,6 +229,36 @@
       "key": "resetPassword",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "lead",
+      "type": "string",
+      "value": ""
+    },
+    {
+      "key": "salesMember",
+      "type": "string",
+      "value": ""
+    },
+    {
+      "key": "nextFollowupDate",
+      "type": "string",
+      "value": ""
+    },
+    {
+      "key": "leadName",
+      "type": "string",
+      "value": ""
+    },
+    {
+      "key": "leadMobile",
+      "type": "string",
+      "value": ""
+    },
+    {
+      "key": "saleAmount",
+      "type": "string",
+      "value": ""
     }
   ],
   "item": [
@@ -2967,7 +2997,7 @@
                   ]
                 },
                 "header": [],
-                "description": "Demo step 095. Operations dashboard. sales_overview and ev_clinic_overview contain all ten card counts, including zeros. Follow-ups count new and rescheduled rides. Completed services count accepted handovers. Today's schedule uses Asia/Kolkata time and includes vehicle_name, job_card_reference, time_label, kind_label and status_label."
+                "description": "Demo step 095. Operations dashboard. sales_overview and ev_clinic_overview contain all ten card counts, including zeros. Follow-ups count open leads with a scheduled next date. Completed services count accepted handovers. Today's schedule uses Asia/Kolkata time and includes vehicle_name, job_card_reference, time_label, kind_label and status_label."
               },
               "event": [
                 {
@@ -3003,7 +3033,7 @@
                   ]
                 },
                 "header": [],
-                "description": "Operations dashboard. sales_overview and ev_clinic_overview contain all ten card counts, including zeros. Follow-ups count new and rescheduled rides. Completed services count accepted handovers. Today's schedule uses Asia/Kolkata time and includes vehicle_name, job_card_reference, time_label, kind_label and status_label."
+                "description": "Operations dashboard. sales_overview and ev_clinic_overview contain all ten card counts, including zeros. Follow-ups count open leads with a scheduled next date. Completed services count accepted handovers. Today's schedule uses Asia/Kolkata time and includes vehicle_name, job_card_reference, time_label, kind_label and status_label."
               },
               "event": [
                 {
@@ -3029,128 +3059,1139 @@
           "name": "03 Team Sales Leads",
           "item": [
             {
-              "name": "New leads",
-              "request": {
-                "method": "GET",
-                "url": "{{baseUrl}}/bookings?type=rides&status=new",
-                "auth": {
-                  "type": "bearer",
-                  "bearer": [
+              "name": "01 Leads",
+              "item": [
+                {
+                  "name": "All leads",
+                  "request": {
+                    "method": "GET",
+                    "url": "{{baseUrl}}/leads",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [],
+                    "description": "Set lead to the selected row id. Use q to search by name or mobile. A null booking means this lead has no test ride."
+                  },
+                  "event": [
                     {
-                      "key": "token",
-                      "type": "string",
-                      "value": "{{teamToken}}"
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
                     }
                   ]
                 },
-                "header": [],
-                "description": "Demo step 019."
-              },
-              "event": [
                 {
-                  "listen": "test",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
-                      "const result = pm.response.json();",
-                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                      "const payload = result.data;"
-                    ]
-                  }
+                  "name": "New leads",
+                  "request": {
+                    "method": "GET",
+                    "url": "{{baseUrl}}/leads?status=new",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [],
+                    "description": "Choose a lead by its id. Use mobile for Call and WhatsApp."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "Confirmed leads",
+                  "request": {
+                    "method": "GET",
+                    "url": "{{baseUrl}}/leads?status=confirmed",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [],
+                    "description": "Choose a lead by its id. Use mobile for Call and WhatsApp."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "Rescheduled leads",
+                  "request": {
+                    "method": "GET",
+                    "url": "{{baseUrl}}/leads?status=rescheduled",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [],
+                    "description": "Choose a lead by its id. Use mobile for Call and WhatsApp."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "Completed leads",
+                  "request": {
+                    "method": "GET",
+                    "url": "{{baseUrl}}/leads?status=completed",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [],
+                    "description": "Choose a lead by its id. Use mobile for Call and WhatsApp."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "Cancelled leads",
+                  "request": {
+                    "method": "GET",
+                    "url": "{{baseUrl}}/leads?status=cancelled",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [],
+                    "description": "Choose a lead by its id. Use mobile for Call and WhatsApp."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "Converted leads",
+                  "request": {
+                    "method": "GET",
+                    "url": "{{baseUrl}}/leads?status=converted",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [],
+                    "description": "Choose a lead by its id. Use mobile for Call and WhatsApp."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "Add lead",
+                  "request": {
+                    "method": "POST",
+                    "url": "{{baseUrl}}/leads",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"name\": \"{{leadName}}\",\n  \"mobile\": \"{{leadMobile}}\",\n  \"scooter\": \"{{scooter}}\",\n  \"internal\": \"Interested in a showroom visit\",\n  \"next_followup_date\": \"{{nextFollowupDate}}\"\n}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    },
+                    "description": "Set leadName, leadMobile, scooter and nextFollowupDate (YYYY-MM-DD). Omit the date or send null if unscheduled. Saves the new lead ID."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;",
+                          "if (payload && payload.id) pm.collectionVariables.set(\"lead\", String(payload.id));"
+                        ]
+                      }
+                    }
+                  ]
                 }
               ]
             },
             {
-              "name": "Assign and confirm test ride",
-              "request": {
-                "method": "POST",
-                "url": "{{baseUrl}}/bookings/{{ride}}/update_status",
-                "auth": {
-                  "type": "bearer",
-                  "bearer": [
+              "name": "02 Manage Lead",
+              "item": [
+                {
+                  "name": "Manage lead",
+                  "request": {
+                    "method": "GET",
+                    "url": "{{baseUrl}}/leads/{{lead}}",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [],
+                    "description": "Use can_assign to show the assignment control. Internal notes and followups are staff-only."
+                  },
+                  "event": [
                     {
-                      "key": "token",
-                      "type": "string",
-                      "value": "{{teamToken}}"
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
                     }
                   ]
                 },
-                "header": [
-                  {
-                    "key": "Content-Type",
-                    "value": "application/json"
-                  }
-                ],
-                "body": {
-                  "mode": "raw",
-                  "raw": "{\n  \"status\": \"confirmed\",\n  \"assigned\": \"{{teamId}}\",\n  \"internal\": \"Call before visit\"\n}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
-                },
-                "description": "Demo step 020."
-              },
-              "event": [
                 {
-                  "listen": "test",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
-                      "const result = pm.response.json();",
-                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                      "const payload = result.data;"
-                    ]
-                  }
+                  "name": "Assignable team members (admin)",
+                  "request": {
+                    "method": "GET",
+                    "url": "{{baseUrl}}/bookings/sales_members",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{adminToken}}"
+                        }
+                      ]
+                    },
+                    "header": [],
+                    "description": "Set salesMember to the selected member UUID."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "Assign to (admin)",
+                  "request": {
+                    "method": "POST",
+                    "url": "{{baseUrl}}/leads/{{lead}}/update",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{adminToken}}"
+                        }
+                      ]
+                    },
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"assigned\": \"{{salesMember}}\"\n}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    },
+                    "description": "Use the lead ID from All leads or Add lead."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "Save internal notes",
+                  "request": {
+                    "method": "POST",
+                    "url": "{{baseUrl}}/leads/{{lead}}/update",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"internal\": \"Call before visit\"\n}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    },
+                    "description": "Use the lead ID from All leads or Add lead."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "Confirm test ride",
+                  "request": {
+                    "method": "POST",
+                    "url": "{{baseUrl}}/leads/{{lead}}/update",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"status\": \"confirmed\"\n}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    },
+                    "description": "For a new or rescheduled test ride."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "Mark ride completed",
+                  "request": {
+                    "method": "POST",
+                    "url": "{{baseUrl}}/leads/{{lead}}/update",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"status\": \"completed\"\n}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    },
+                    "description": "For a confirmed or rescheduled test ride."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "Mark converted",
+                  "request": {
+                    "method": "POST",
+                    "url": "{{baseUrl}}/leads/{{lead}}/update",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"converted\": true\n}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    },
+                    "description": "Mark conversion without a sale amount. Record sale also converts the lead."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "Cancel booking or lead",
+                  "request": {
+                    "method": "POST",
+                    "url": "{{baseUrl}}/leads/{{lead}}/update",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"status\": \"cancelled\",\n  \"remarks\": \"Customer cancelled\"\n}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    },
+                    "description": "Use the lead ID from All leads or Add lead."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
                 }
               ]
             },
             {
-              "name": "Complete test ride and mark converted",
-              "request": {
-                "method": "POST",
-                "url": "{{baseUrl}}/bookings/{{booking}}/update_status",
-                "auth": {
-                  "type": "bearer",
-                  "bearer": [
+              "name": "03 Follow-ups",
+              "item": [
+                {
+                  "name": "Log follow-up and set next date",
+                  "request": {
+                    "method": "POST",
+                    "url": "{{baseUrl}}/leads/{{lead}}/followups",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"notes\": \"Discussed pricing\",\n  \"next_followup_date\": \"{{nextFollowupDate}}\"\n}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    },
+                    "description": "Set nextFollowupDate to today or later, YYYY-MM-DD, India time."
+                  },
+                  "event": [
                     {
-                      "key": "token",
-                      "type": "string",
-                      "value": "{{teamToken}}"
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
                     }
                   ]
                 },
-                "header": [
-                  {
-                    "key": "Content-Type",
-                    "value": "application/json"
-                  }
-                ],
-                "body": {
-                  "mode": "raw",
-                  "raw": "{\n  \"status\": \"completed\",\n  \"converted\": true\n}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
-                }
-              },
-              "event": [
                 {
-                  "listen": "test",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
-                      "const result = pm.response.json();",
-                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                      "const payload = result.data;"
-                    ]
-                  }
+                  "name": "Log final follow-up",
+                  "request": {
+                    "method": "POST",
+                    "url": "{{baseUrl}}/leads/{{lead}}/followups",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"notes\": \"No further contact needed\",\n  \"next_followup_date\": null\n}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    },
+                    "description": "Use the lead ID from All leads or Add lead."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "Follow-up history",
+                  "request": {
+                    "method": "GET",
+                    "url": "{{baseUrl}}/leads/{{lead}}/followups",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [],
+                    "description": "Use the lead ID from All leads or Add lead."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "Pending follow-ups",
+                  "request": {
+                    "method": "GET",
+                    "url": "{{baseUrl}}/leads?followup=pending",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [],
+                    "description": "Open leads with a scheduled next follow-up."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "Today follow-ups",
+                  "request": {
+                    "method": "GET",
+                    "url": "{{baseUrl}}/leads?followup=today",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [],
+                    "description": "Open leads with a scheduled next follow-up."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "Overdue follow-ups",
+                  "request": {
+                    "method": "GET",
+                    "url": "{{baseUrl}}/leads?followup=overdue",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [],
+                    "description": "Open leads with a scheduled next follow-up."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "Upcoming follow-ups",
+                  "request": {
+                    "method": "GET",
+                    "url": "{{baseUrl}}/leads?followup=upcoming",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [],
+                    "description": "Open leads with a scheduled next follow-up."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "Follow-ups by date",
+                  "request": {
+                    "method": "GET",
+                    "url": "{{baseUrl}}/leads?next_followup_date={{nextFollowupDate}}",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [],
+                    "description": "Use the lead ID from All leads or Add lead."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "04 Sales",
+              "item": [
+                {
+                  "name": "Record sale",
+                  "request": {
+                    "method": "POST",
+                    "url": "{{baseUrl}}/sales",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"lead\": \"{{lead}}\",\n  \"scooter\": \"{{scooter}}\",\n  \"amount\": \"{{saleAmount}}\",\n  \"notes\": \"Showroom sale\"\n}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    },
+                    "description": "One sale per lead. Enter the scooter sold and positive amount in INR. Optional date YYYY-MM-DD defaults to today. For a direct sale, add a lead first."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "All sales",
+                  "request": {
+                    "method": "GET",
+                    "url": "{{baseUrl}}/sales",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [],
+                    "description": "Use the lead ID from All leads or Add lead."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "Sale for lead",
+                  "request": {
+                    "method": "GET",
+                    "url": "{{baseUrl}}/sales?lead={{lead}}",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [],
+                    "description": "Use the lead ID from All leads or Add lead."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "05 Test Ride Bookings",
+              "item": [
+                {
+                  "name": "New leads",
+                  "request": {
+                    "method": "GET",
+                    "url": "{{baseUrl}}/bookings?type=rides&status=new",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [],
+                    "description": "Demo step 019."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "Assign and confirm test ride (admin)",
+                  "request": {
+                    "method": "POST",
+                    "url": "{{baseUrl}}/bookings/{{ride}}/update_status",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{adminToken}}"
+                        }
+                      ]
+                    },
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"status\": \"confirmed\",\n  \"assigned\": \"{{teamId}}\",\n  \"internal\": \"Call before visit\"\n}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    },
+                    "description": "Demo step 020. Use the ride ID saved by customer test ride creation. Admin only."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
                 }
               ]
             }
@@ -3605,7 +4646,7 @@
                         {
                           "key": "token",
                           "type": "string",
-                          "value": "{{teamToken}}"
+                          "value": "{{adminToken}}"
                         }
                       ]
                     },
@@ -5233,7 +6274,7 @@
                             {
                               "key": "token",
                               "type": "string",
-                              "value": "{{teamToken}}"
+                              "value": "{{adminToken}}"
                             }
                           ]
                         },
@@ -5379,7 +6420,7 @@
                             {
                               "key": "token",
                               "type": "string",
-                              "value": "{{teamToken}}"
+                              "value": "{{adminToken}}"
                             }
                           ]
                         },

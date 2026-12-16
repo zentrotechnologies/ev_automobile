@@ -78,6 +78,8 @@ def record(b, user, status, remarks="", notify=True):
     previous = b.status
     b.status = status
     b.save()
+    if b.scooter_id and not previous:
+        m.Lead.objects.get_or_create(booking=b, defaults={"created": b.created})
     m.Activity.objects.create(
         booking=b, actor=user, previous=previous, status=status, remarks=remarks
     )
@@ -108,6 +110,16 @@ def record(b, user, status, remarks="", notify=True):
 
 def change(b, u, d):
     ensure(d, "Provide an update")
+    if "assigned" in d:
+        require(u, "admin")
+        ensure(not b.converted, "Converted leads cannot be reassigned")
+    if b.scooter_id and b.converted:
+        ensure(
+            d.get("converted", True)
+            or not m.Sale.objects.filter(lead__booking=b).exists(),
+            "A recorded sale cannot be reversed here",
+        )
+        ensure(d.get("status") != "cancelled", "Converted leads cannot be cancelled")
     if b.scooter_id and b.status == "completed" and set(d) <= {"converted", "internal"}:
         require(u, *SALES)
     else:
@@ -120,6 +132,7 @@ def change(b, u, d):
             "Only cancellation is available",
         )
     if target == "cancelled":
+        ensure(not d.get("converted"), "Cancelled leads cannot be converted")
         ensure(
             b.status in CANCELLABLE and remarks,
             "Cancellation requires an eligible appointment and reason",
