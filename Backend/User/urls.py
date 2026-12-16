@@ -5,6 +5,8 @@ from .views import Account, Auth, Members
 urlpatterns = [
     path("login", Auth.as_view({"post": "login"})),
     path("register", Auth.as_view({"post": "register"})),
+    path("forgotpassword", Auth.as_view({"post": "forgot_password"})),
+    path("resetpassword", Auth.as_view({"post": "reset_password"})),
     path("logout", Account.as_view({"post": "logout"})),
     path("currentUserDetails", Account.as_view({"get": "profile"})),
     path("currentUserDetails/update", Account.as_view({"post": "profile"})),

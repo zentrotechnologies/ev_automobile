@@ -34,6 +34,13 @@ class OTP(EmailLogin):
     fcmtoken = s.CharField(required=False, allow_blank=True)
 
 
+class ResetPassword(EmailLogin):
+    otp = s.RegexField(r"^[0-9]{6}$")
+    newPassword = s.CharField(
+        min_length=8, max_length=128, trim_whitespace=False, write_only=True
+    )
+
+
 class Registration(s.Serializer):
     registration_token = s.CharField(max_length=1024)
     Username = s.CharField(max_length=255)

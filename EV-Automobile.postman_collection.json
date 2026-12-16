@@ -214,6 +214,21 @@
       "key": "registrationToken",
       "type": "string",
       "value": ""
+    },
+    {
+      "key": "resetEmail",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "resetOtp",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "resetPassword",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -2851,6 +2866,81 @@
                       "const payload = result.data;",
                       "pm.collectionVariables.set(\"teamToken\", String(payload.token));",
                       "pm.collectionVariables.set(\"teamId\", String(payload.user_id));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "01 Forgot password - request OTP",
+              "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/user/forgotpassword",
+                "auth": {
+                  "type": "noauth"
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{resetEmail}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "description": "Enter an active admin or staff email in resetEmail. The emailed OTP lasts five minutes. Wait 60 seconds before requesting another."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Success\", () => { pm.response.to.have.status(200); pm.expect(pm.response.json().response.n).to.eql(1); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "02 Reset password - verify OTP",
+              "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/user/resetpassword",
+                "auth": {
+                  "type": "noauth"
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{resetEmail}}\",\n  \"otp\": \"{{resetOtp}}\",\n  \"newPassword\": \"{{resetPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "description": "Set resetOtp and resetPassword locally. Use a strong password of 8–128 characters. All sessions for this account will end. Sign in again using the new password."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Success\", () => { pm.response.to.have.status(200); pm.expect(pm.response.json().response.n).to.eql(1); });",
+                      "if (pm.response.code === 200) { pm.collectionVariables.set(\"resetOtp\", \"\"); pm.collectionVariables.set(\"resetPassword\", \"\"); }"
                     ]
                   }
                 }

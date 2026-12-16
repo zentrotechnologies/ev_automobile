@@ -395,6 +395,76 @@ class Workflows(TestCase):
             self.assertIn(req["method"].lower(), view.actions, url)
             self.assertEqual(set(view.cls.http_method_names), {"get", "post"})
 
+    def reset_code(self, email):
+        response = APIClient().post("/api/user/forgotpassword", {"email": email})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(mail.outbox[-1].to, [email])
+        self.assertIn("password reset", mail.outbox[-1].subject)
+        self.assertNotIn("otp", response.data["data"])
+        return re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
+
+    def test_reset_password(self):
+        client = APIClient()
+        url = "/api/user/resetpassword"
+        for email, session in (
+            ("admin@example.com", self.admin),
+            ("team@example.com", self.team),
+        ):
+            code = self.reset_code(email)
+            body = {"email": email, "otp": code, "newPassword": "New-Scooter!726"}
+            self.assertEqual(
+                client.post(url, {**body, "newPassword": "12345678"}).status_code, 400
+            )
+            result = client.post(url, body, format="json")
+            self.assertEqual(result.status_code, 200, result.data)
+            self.assertTrue(result.data["data"]["password_reset"])
+            self.assertEqual(client.post(url, body).status_code, 400)
+            self.assertEqual(
+                session.get("/api/user/currentUserDetails").status_code, 401
+            )
+            for password, status in (("Demo@123", 400), (body["newPassword"], 200)):
+                self.assertEqual(
+                    client.post(
+                        "/api/user/login", {"email": email, "password": password}
+                    ).status_code,
+                    status,
+                )
+
+    def test_reset_isolation(self):
+        client = APIClient()
+        User.objects.filter(email="admin@example.com").update(isActive=False)
+        count = len(mail.outbox)
+        for email in ("admin@example.com", "rahul@example.com", "missing@example.com"):
+            response = client.post("/api/user/forgotpassword", {"email": email})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(
+                response.data["data"],
+                {"channel": "email", "expires_in": 300, "resend_after": 60},
+            )
+        self.assertEqual(len(mail.outbox), count)
+        email = "team@example.com"
+        login_code = self.email_code(email)
+        body = {"email": email, "otp": login_code, "newPassword": "New-Scooter!726"}
+        self.assertEqual(client.post("/api/user/resetpassword", body).status_code, 400)
+
+    def test_reset_limits(self):
+        client = APIClient()
+        email = "team@example.com"
+        code = self.reset_code(email)
+        self.assertEqual(
+            client.post("/api/user/forgotpassword", {"email": email}).status_code, 400
+        )
+        url = "/api/user/resetpassword"
+        body = {"email": email, "otp": code, "newPassword": "New-Scooter!726"}
+        wrong = f"{(int(code) + 1) % 1000000:06d}"
+        for _ in range(5):
+            self.assertEqual(client.post(url, {**body, "otp": wrong}).status_code, 400)
+        self.assertEqual(client.post(url, body).status_code, 400)
+        body["email"] = "admin@example.com"
+        body["otp"] = self.reset_code(body["email"])
+        m.Challenge.objects.update(expires=timezone.now() - timedelta(seconds=1))
+        self.assertEqual(client.post(url, body).status_code, 400)
+
     def test_shared_login_contract(self):
         client = APIClient()
         endpoint = "/api/user/login"
