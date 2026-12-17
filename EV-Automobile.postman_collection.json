@@ -1,6 +1,6 @@
 {
   "info": {
-    "name": "Shree Samarth EV - Mobile API",
+    "name": "Shree Samarth EV - Mobile API v3",
     "description": "Use GET for reads and POST for all changes. Updates end in /update and removals end in /delete.\n\nChoose a role and screen, then send individual requests. Set baseUrl to your server including /api. All roles sign in through POST /user/login.\n\nCustomer: request the code with customerEmail, set loginOtp and verify. If is_registered is false, set customerName and customerMobile, then send Complete registration within five minutes. Address is optional. If is_registered is true but profile_complete is false, use Complete existing profile. Otherwise go to Home.\n\nAdmin & Staff: sign in with email and password. Admin requests use adminToken and staff requests use teamToken. Each login saves a separate JWT.\n\nDemo step numbers in request descriptions show the cross-role sequence. Use one journey at a time because booking, vehicle and task variables are shared. For sales use the lead ID returned by /leads, not the ride or service booking ID. Set nextFollowupDate as YYYY-MM-DD. Only admins can change assigned. Send requests individually as the folders include alternative actions and deletions.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
@@ -259,6 +259,11 @@
       "key": "saleAmount",
       "type": "string",
       "value": ""
+    },
+    {
+      "key": "appointmentToken",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -2853,7 +2858,8 @@
                       "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
                       "const payload = result.data;",
                       "pm.collectionVariables.set(\"adminToken\", String(payload.token));",
-                      "pm.collectionVariables.set(\"adminId\", String(payload.user_id));"
+                      "pm.collectionVariables.set(\"adminId\", String(payload.user_id));",
+                      "if (result.response.n === 1) pm.collectionVariables.set(\"appointmentToken\", payload.token);"
                     ]
                   }
                 }
@@ -2895,7 +2901,8 @@
                       "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
                       "const payload = result.data;",
                       "pm.collectionVariables.set(\"teamToken\", String(payload.token));",
-                      "pm.collectionVariables.set(\"teamId\", String(payload.user_id));"
+                      "pm.collectionVariables.set(\"teamId\", String(payload.user_id));",
+                      "if (result.response.n === 1) pm.collectionVariables.set(\"appointmentToken\", payload.token);"
                     ]
                   }
                 }
@@ -3373,6 +3380,54 @@
                           "const result = pm.response.json();",
                           "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
                           "const payload = result.data;"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "Book appointment from lead",
+                  "request": {
+                    "method": "POST",
+                    "url": "{{baseUrl}}/leads/{{lead}}/book_appointment",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{appointmentToken}}"
+                        }
+                      ]
+                    },
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "description": "For a new lead without a ride. Uses its scooter and assignment. Add customer with a matching customer UUID to link a registered customer. Otherwise creates a walk-in without login.",
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"date\": \"{{date}}\",\n  \"slot\": \"{{rideSlot}}\",\n  \"notes\": \"Showroom test ride\"\n}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    }
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                          "const payload = result.data;",
+                          "if (result.response.n === 1) pm.collectionVariables.set(\"booking\", String(payload.booking));"
                         ]
                       }
                     }
@@ -7769,6 +7824,576 @@
                 },
                 "header": [],
                 "description": "Demo step 094."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                      "const payload = result.data;"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "08 Book Appointments",
+          "description": "Sign in as admin or staff. Use a future date (YYYY-MM-DD). Select the customer and their vehicle manually. For an existing lead, use the lead request instead of creating another ride. Send only the desired booking and status actions.",
+          "item": [
+            {
+              "name": "Find customer and vehicles",
+              "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/customers?q={{customerMobile}}",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{appointmentToken}}"
+                    }
+                  ]
+                },
+                "header": [],
+                "description": "Enter customerMobile. Set customerId from the selected customer id and vehicle from their vehicles list."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                      "const payload = result.data;"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Choose scooter",
+              "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/scooters",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{appointmentToken}}"
+                    }
+                  ]
+                },
+                "header": [],
+                "description": "Set scooter to the active model id for a registered customer ride."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                      "const payload = result.data;"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Choose service problems",
+              "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/problems",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{appointmentToken}}"
+                    }
+                  ]
+                },
+                "header": [],
+                "description": "Set problem to an active issue id. Include additional ids in problems if needed."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                      "const payload = result.data;"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Available test ride slots",
+              "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/slots/available?kind=ride&date={{date}}",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{appointmentToken}}"
+                    }
+                  ]
+                },
+                "header": [],
+                "description": "Set date as YYYY-MM-DD. Copy the chosen slot id into rideSlot."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                      "const payload = result.data;"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Available clinic visit slots",
+              "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/slots/available?kind=visit&date={{date}}",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{appointmentToken}}"
+                    }
+                  ]
+                },
+                "header": [],
+                "description": "Set date as YYYY-MM-DD. Copy the chosen slot id into visitSlot."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                      "const payload = result.data;"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Available pickup slots",
+              "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/slots/available?kind=pickup&date={{date}}",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{appointmentToken}}"
+                    }
+                  ]
+                },
+                "header": [],
+                "description": "Set date as YYYY-MM-DD. Copy the chosen slot id into pickupSlot."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                      "const payload = result.data;"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Book appointment from lead",
+              "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/leads/{{lead}}/book_appointment",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{appointmentToken}}"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "description": "For a new lead without a ride. Uses its scooter and assignment. Add customer with a matching customer UUID to link a registered customer. Otherwise creates a walk-in without login.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"date\": \"{{date}}\",\n  \"slot\": \"{{rideSlot}}\",\n  \"notes\": \"Showroom test ride\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                      "const payload = result.data;",
+                      "if (result.response.n === 1) pm.collectionVariables.set(\"booking\", String(payload.booking));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Book test ride",
+              "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/bookings",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{appointmentToken}}"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "description": "Registered customer without an existing lead. Creates a linked lead.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customer\": \"{{customerId}}\",\n  \"scooter\": \"{{scooter}}\",\n  \"date\": \"{{date}}\",\n  \"slot\": \"{{rideSlot}}\",\n  \"notes\": \"Showroom test ride\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                      "const payload = result.data;",
+                      "if (result.response.n === 1) pm.collectionVariables.set(\"booking\", String(payload.id));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Book service appointment",
+              "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/bookings",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{appointmentToken}}"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "description": "Use a visit slot and the customer's vehicle.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customer\": \"{{customerId}}\",\n  \"date\": \"{{date}}\",\n  \"slot\": \"{{visitSlot}}\",\n  \"vehicle\": \"{{vehicle}}\",\n  \"problems\": [\n    \"{{problem}}\"\n  ],\n  \"notes\": \"Battery drains quickly\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                      "const payload = result.data;",
+                      "if (result.response.n === 1) pm.collectionVariables.set(\"booking\", String(payload.id));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Book pickup service appointment",
+              "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/bookings",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{appointmentToken}}"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "description": "Replace the example pickup address and contact before sending.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customer\": \"{{customerId}}\",\n  \"date\": \"{{date}}\",\n  \"slot\": \"{{pickupSlot}}\",\n  \"vehicle\": \"{{vehicle}}\",\n  \"problems\": [\n    \"{{problem}}\"\n  ],\n  \"notes\": \"Battery drains quickly\",\n  \"address\": {\n    \"address\": \"21 Baner Road, Pune\",\n    \"pin\": \"411045\",\n    \"contact\": \"Rahul\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                      "const payload = result.data;",
+                      "if (result.response.n === 1) pm.collectionVariables.set(\"booking\", String(payload.id));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "View appointment",
+              "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/bookings/{{booking}}",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{appointmentToken}}"
+                    }
+                  ]
+                },
+                "header": [],
+                "description": "Use the booking id saved on creation."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                      "const payload = result.data;"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Confirm appointment",
+              "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/bookings/{{booking}}/update_status",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{appointmentToken}}"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "description": "Check booking before sending. For rescheduling, set date and slot to a new available slot of the same type.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"confirmed\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                      "const payload = result.data;"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Reschedule appointment",
+              "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/bookings/{{booking}}/update_status",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{appointmentToken}}"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "description": "Check booking before sending. For rescheduling, set date and slot to a new available slot of the same type.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"rescheduled\",\n  \"date\": \"{{date}}\",\n  \"slot\": \"{{slot}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                      "const payload = result.data;"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Cancel appointment",
+              "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/bookings/{{booking}}/update_status",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{appointmentToken}}"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "description": "Check booking before sending. For rescheduling, set date and slot to a new available slot of the same type.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"cancelled\",\n  \"remarks\": \"Customer requested cancellation\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
               },
               "event": [
                 {

@@ -4,7 +4,7 @@ from User.models import User
 from User.serializers import Mobile, Profile
 
 from . import models as m
-from .common import SALES, SERVICE, ensure
+from .common import SALES, SERVICE, ensure, require
 
 
 def model_form(entity, included="__all__", readonly=()):
@@ -83,6 +83,12 @@ class Appointment(s.Serializer):
 
 
 class NewBooking(Appointment):
+    customer = s.PrimaryKeyRelatedField(
+        pk_field=s.UUIDField(),
+        queryset=User.objects.filter(userRole="customer", isActive=True),
+        required=False,
+    )
+    assigned = member((*SALES, *SERVICE))
     scooter = s.PrimaryKeyRelatedField(
         queryset=m.Scooter.objects.filter(active=True), required=False
     )
@@ -97,7 +103,14 @@ class NewBooking(Appointment):
     address = Address(required=False)
 
     def validate(self, d):
+        actor = self.context["request"].user
         kind = d["slot"].kind
+        roles = SALES if kind == "ride" else SERVICE
+        if actor.userRole != "customer":
+            require(actor, *roles)
+            ensure("customer" in d, "Select a customer")
+        if "assigned" in d:
+            ensure(d["assigned"].userRole in roles, "Invalid team member")
         if kind == "ride":
             ensure(
                 "scooter" in d and "vehicle" not in d and not d.get("problems"),
@@ -107,7 +120,8 @@ class NewBooking(Appointment):
             ensure(
                 kind in ("visit", "pickup")
                 and d.get("vehicle")
-                and d["vehicle"].owner_id == self.context["request"].user.pk
+                and "scooter" not in d
+                and d["vehicle"].owner_id == d.get("customer", actor).pk
                 and d.get("problems"),
                 "Select your vehicle and problems",
             )
@@ -234,6 +248,8 @@ class Booking(model_form(m.Booking)):
         d = super().to_representation(obj)
         d["customer"].pop("photo", None)
         if obj.scooter_id:
+            if not obj.customer.isActive and hasattr(obj, "lead"):
+                d["customer"]["mobileNumber"] = obj.lead.mobile
             d["status_label"] = RIDE_LABELS.get(obj.status, obj.status)
             d["scooter_name"] = obj.snapshot.get("name") or obj.scooter.name
             d["time_label"] = obj.slot.time.strftime("%I:%M %p")

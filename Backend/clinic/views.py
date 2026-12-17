@@ -357,7 +357,7 @@ class Screens(API):
     def directory(self, request, pk=None):
         require(request.user, *TEAM)
         q = visible(request.user)
-        users = User.objects.filter(userRole="customer")
+        users = User.objects.filter(userRole="customer", isActive=True)
         if request.user.userRole not in ("admin", "team"):
             users = users.filter(pk__in=q.values("customer"))
         term = request.query_params.get("q")

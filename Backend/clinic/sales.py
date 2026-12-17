@@ -7,11 +7,13 @@ from django.utils import timezone
 from rest_framework import serializers as s
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from User.models import User
 from User.serializers import Mobile
 
 from . import models as m
+from .bookings import create_booking
 from .common import API, SALES, ensure, require
-from .serializers import RIDE_LABELS, Change, member
+from .serializers import RIDE_LABELS, Appointment, Change, member
 from .workflow import change
 
 
@@ -28,6 +30,11 @@ class NewLead(s.Serializer):
     next_followup_date = s.DateField(
         required=False, allow_null=True, validators=[future_date]
     )
+
+
+class LeadAppointment(Appointment):
+    notes = s.CharField(required=False, allow_blank=True)
+    customer = s.UUIDField(required=False)
 
 
 class FollowUp(s.ModelSerializer):
@@ -198,6 +205,35 @@ class Leads(SalesAPI):
         obj = m.Lead.objects.create(created_by=request.user, **form.validated_data)
         return Response(card(obj, request.user, True))
 
+    @action(detail=True, methods=["post"])
+    @transaction.atomic
+    def book_appointment(self, request, pk=None):
+        lead = locked(pk)
+        ensure(not lead.booking_id, "Ride already booked. Reschedule the existing ride.")
+        ensure(not lead.converted and lead.status == "new", "Lead closed")
+        ensure(lead.scooter.active, "Scooter unavailable")
+        form = LeadAppointment(data=request.data)
+        form.is_valid(raise_exception=True)
+        d = form.validated_data
+        ensure(set(request.data) == set(d), "Use date, slot, notes and optional customer")
+        ensure(d["slot"].kind == "ride", "Select a test ride slot")
+        if "customer" in d:
+            customer = get_object_or_404(
+                User,
+                pk=d.pop("customer"),
+                userRole="customer",
+                isActive=True,
+                mobileNumber=lead.mobile,
+            )
+        else:
+            # Keep walk-ins separate from login accounts and future registration.
+            customer = User(Username=lead.name, userRole="customer", isActive=False)
+            customer.set_unusable_password()
+            customer.save()
+        d.update(scooter=lead.scooter, assigned=lead.assigned, internal=lead.internal)
+        create_booking(request.user, customer, d, lead)
+        return self.retrieve(request, pk)
+
     @action(detail=True, methods=["post"], url_path="update")
     @transaction.atomic
     def edit(self, request, pk=None):
@@ -217,9 +253,11 @@ class Leads(SalesAPI):
             )
             if "status" in data:
                 ensure(
-                    data["status"] == "cancelled"
-                    and data.get("remarks")
-                    and not data.get("converted"),
+                    data["status"] == "cancelled",
+                    "Book a test ride before changing its status",
+                )
+                ensure(
+                    data.get("remarks") and not data.get("converted"),
                     "Provide a cancellation reason",
                 )
                 lead.status = "cancelled"

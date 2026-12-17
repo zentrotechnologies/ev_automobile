@@ -616,6 +616,130 @@ class Workflows(TestCase):
         self.assertEqual(self.team.post(path + "/delete").status_code, 200)
         self.assertFalse(b.job.tasks.filter(pk=task.pk).exists())
 
+    def test_team_appointments(self):
+        owner = User.objects.get(mobileNumber=9000000001)
+        day = (timezone.localdate() + timedelta(days=35)).isoformat()
+
+        def slot(kind):
+            return m.Slot.objects.filter(kind=kind).first().pk
+
+        url = "/api/bookings"
+        ride = {
+            "customer": str(owner.pk),
+            "date": day,
+            "slot": slot("ride"),
+            "scooter": m.Scooter.objects.first().pk,
+        }
+        visit = {
+            "customer": str(owner.pk),
+            "date": day,
+            "slot": slot("visit"),
+            "vehicle": m.Vehicle.objects.get(owner=owner).pk,
+            "problems": [m.Problem.objects.first().pk],
+        }
+        self.assertEqual(self.customer.post(url, ride).status_code, 400)
+        self.assertEqual(
+            self.team.post(url, dict(ride, assigned=str(owner.pk))).status_code, 403
+        )
+        self.assertEqual(
+            self.team.post(
+                url,
+                dict(visit, vehicle=m.Vehicle.objects.exclude(owner=owner).first().pk),
+                format="json",
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.session("neha@example.com")
+            .post(url, visit, format="json")
+            .status_code,
+            403,
+        )
+        self.assertEqual(
+            self.session("samir@example.com").post(url, ride).status_code, 403
+        )
+        for client in (self.admin, self.team):
+            for payload in (
+                ride,
+                visit,
+                dict(
+                    visit,
+                    slot=slot("pickup"),
+                    address={
+                        "address": "Main Road",
+                        "contact": "Rahul",
+                        "pin": "411045",
+                    },
+                ),
+            ):
+                r = client.post(url, payload, format="json")
+                self.assertEqual(r.status_code, 200, r.data)
+                pk = r.data["data"]["id"]
+                b = m.Booking.objects.get(pk=pk)
+                self.assertEqual(b.customer, owner)
+                self.assertEqual(hasattr(b, "pickup"), "address" in payload)
+                self.assertEqual(self.customer.get(f"{url}/{pk}").status_code, 200)
+                end = f"{url}/{pk}/update_status"
+                for change in (
+                    {"status": "confirmed"},
+                    {"status": "rescheduled", "date": day, "slot": payload["slot"]},
+                    {"status": "cancelled", "remarks": "Requested"},
+                ):
+                    result = client.post(end, change)
+                    self.assertEqual(result.status_code, 200, result.data)
+
+    def test_walkin_appointment(self):
+        member = User.objects.get(email="team@example.com")
+        day = (timezone.localdate() + timedelta(days=35)).isoformat()
+        lead = self.admin.post(
+            "/api/leads",
+            {
+                "name": "Walk In",
+                "mobile": "9876543210",
+                "scooter": m.Scooter.objects.first().pk,
+                "internal": "private",
+                "assigned": str(member.pk),
+                "next_followup_date": day,
+            },
+        ).data["data"]
+        base = f"/api/leads/{lead['id']}"
+        url = base + "/book_appointment"
+        ride = {"date": day, "slot": m.Slot.objects.filter(kind="ride").first().pk}
+        count = m.Lead.objects.count()
+        self.assertEqual(self.customer.post(url, ride).status_code, 403)
+        self.assertEqual(
+            self.team.post(url, dict(ride, assigned=str(member.pk))).status_code, 403
+        )
+        self.assertEqual(
+            self.team.post(url, dict(ride, date="2020-01-01")).status_code, 400
+        )
+        self.assertEqual(
+            self.team.post(
+                url, dict(ride, slot=m.Slot.objects.filter(kind="visit").first().pk)
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.team.post(
+                url,
+                dict(ride, customer=str(User.objects.get(mobileNumber=9000000001).pk)),
+            ).status_code,
+            404,
+        )
+        self.assertFalse(User.objects.filter(Username="Walk In").exists())
+        result = self.team.post(url, ride)
+        self.assertEqual(result.status_code, 200, result.data)
+        data = result.data["data"]
+        self.assertEqual(m.Lead.objects.count(), count)
+        for key in ("assigned", "internal", "mobile", "next_followup_date", "id"):
+            self.assertEqual(data[key], lead[key])
+        self.assertFalse(m.Booking.objects.get(pk=data["booking"]).customer.isActive)
+        self.assertEqual(self.admin.post(url, ride).status_code, 400)
+        for status in ("confirmed", "completed"):
+            self.assertEqual(
+                self.team.post(base + "/update", {"status": status}).status_code, 200
+            )
+
     def test_postman_routes(self):
         def requests(group):
             for item in group["item"]:

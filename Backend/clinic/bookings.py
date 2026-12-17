@@ -51,6 +51,33 @@ def form(cls, request, obj=None, partial=False):
     return f
 
 
+def create_booking(actor, customer, d, lead=None):
+    """Reserve and record within the caller's transaction."""
+    reserve(d["slot"], d["date"])
+    problems = d.pop("problems", [])
+    address = d.pop("address", None)
+    snapshot = (
+        dict(s.Vehicle(d["vehicle"]).data)
+        if "vehicle" in d
+        else {"name": d["scooter"].name}
+    )
+    pickup_member = d.pop("assigned", None) if address else None
+    b = m.Booking.objects.create(customer=customer, snapshot=snapshot, status="", **d)
+    b.problems.set(problems)
+    if address:
+        m.Pickup.objects.create(booking=b, address=address, assigned=pickup_member)
+    if lead:
+        lead.booking = b
+        lead.save(update_fields=["booking"])
+    record(
+        b,
+        actor,
+        "new",
+        "Pickup requested" if address else "Booking received",
+    )
+    return b
+
+
 class Bookings(mixins.ListModelMixin, mixins.RetrieveModelMixin, API):
     serializer_class = s.Booking
     lookup_value_regex = "[0-9]+"
@@ -60,6 +87,7 @@ class Bookings(mixins.ListModelMixin, mixins.RetrieveModelMixin, API):
         if self.action in ("retrieve", "list"):
             q = q.select_related(
                 "customer",
+                "lead",
                 "scooter",
                 "slot",
                 "assigned",
@@ -130,28 +158,15 @@ class Bookings(mixins.ListModelMixin, mixins.RetrieveModelMixin, API):
 
     @transaction.atomic
     def create(self, request):
-        require(request.user, "customer")
+        if "assigned" in request.data:
+            require(request.user, "admin")
+        if request.user.userRole == "customer":
+            ensure(
+                "customer" not in request.data, "Customers can only book for themselves"
+            )
         d = form(s.NewBooking, request).validated_data
-        reserve(d["slot"], d["date"])
-        problems = d.pop("problems", [])
-        address = d.pop("address", None)
-        snapshot = (
-            dict(s.Vehicle(d["vehicle"]).data)
-            if "vehicle" in d
-            else {"name": d["scooter"].name}
-        )
-        b = m.Booking.objects.create(
-            customer=request.user, snapshot=snapshot, status="", **d
-        )
-        b.problems.set(problems)
-        if address:
-            m.Pickup.objects.create(booking=b, address=address)
-        record(
-            b,
-            request.user,
-            "new",
-            "Pickup requested" if address else "Booking received",
-        )
+        customer = d.pop("customer", request.user)
+        b = create_booking(request.user, customer, d)
         return self.result(b)
 
     @action(detail=True, methods=["post"])
