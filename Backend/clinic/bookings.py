@@ -9,6 +9,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from User.models import User
 
+from . import delivery_otp
 from . import models as m
 from . import serializers as s
 from .common import API, SALES, SERVICE, TEAM, ensure, require
@@ -296,7 +297,17 @@ class Bookings(mixins.ListModelMixin, mixins.RetrieveModelMixin, API):
             declaration=business().declaration,
         )
         record(b, request.user, "pending_acceptance")
-        return self.result(b)
+        result = self.result(b)
+        result.data["delivery_otp"] = delivery_otp.send(b)
+        return result
+
+    @action(detail=True, methods=["post"])
+    @transaction.atomic
+    def resend_delivery_otp(self, request, pk=None):
+        require(request.user, "customer", *SERVICE)
+        b = self.lock()
+        ensure(b.status == "pending_acceptance", "No pending handover")
+        return Response(delivery_otp.send(b))
 
     @action(detail=True, methods=["post"])
     @transaction.atomic
@@ -311,8 +322,14 @@ class Bookings(mixins.ListModelMixin, mixins.RetrieveModelMixin, API):
         return self.result(b)
 
     @action(detail=True, methods=["post"])
-    @transaction.atomic
     def accept(self, request, pk=None):
+        # Commit a failed attempt before returning a validation error.
+        result = self._accept(request)
+        ensure(result is not None, "Invalid or expired delivery OTP")
+        return result
+
+    @transaction.atomic
+    def _accept(self, request):
         require(request.user, "customer")
         b = self.lock()
         ensure(b.status == "pending_acceptance", "No pending handover")
@@ -320,8 +337,9 @@ class Bookings(mixins.ListModelMixin, mixins.RetrieveModelMixin, API):
             fields.BooleanField().run_validation(request.data.get("confirmed")),
             "Confirmation required",
         )
-        if settings.EV_DEMO:
-            ensure(str(request.data.get("otp")) == "123456", "Invalid demo OTP")
+        code = fields.RegexField(r"^[0-9]{6}$").run_validation(request.data.get("otp"))
+        if not delivery_otp.consume(b, code):
+            return None
         h = b.delivery.handover
         u = request.user
         proof = {
@@ -344,7 +362,7 @@ class Bookings(mixins.ListModelMixin, mixins.RetrieveModelMixin, API):
             "confirmed": True,
             "verification": "Demo OTP"
             if settings.EV_DEMO
-            else "Authenticated customer",
+            else "Customer email OTP",
             "remarks": fields.CharField(
                 allow_blank=True, max_length=2000
             ).run_validation(request.data.get("remarks", "")),

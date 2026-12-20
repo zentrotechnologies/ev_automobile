@@ -254,6 +254,52 @@ class Workflows(TestCase):
             200,
         )
 
+    @override_settings(
+        EV_DEMO=False, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"
+    )
+    def test_delivery_email(self):
+        b = m.Booking.objects.get(status="collection")
+        owner = self.session(str(b.customer.mobileNumber))
+        url = f"/api/bookings/{b.pk}"
+        resend = url + "/resend_delivery_otp"
+        accept = url + "/accept"
+        body = {
+            "odometer": b.checkin.odometer,
+            "condition": "Good",
+            "remarks": "Keys returned",
+        }
+        self.assertEqual(owner.post(resend, {}).status_code, 400)
+        with patch("clinic.delivery_otp.send_mail", side_effect=OSError):
+            self.assertEqual(self.team.post(url + "/handover", body).status_code, 503)
+        b.refresh_from_db()
+        self.assertEqual(b.status, "collection")
+        with patch("clinic.delivery_otp.secrets.randbelow", return_value=123):
+            result = self.team.post(url + "/handover", body)
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(mail.outbox[-1].to, [b.customer.email])
+        self.assertIn("000123", mail.outbox[-1].body)
+        self.assertNotIn("000123", str(result.data))
+        self.assertEqual(owner.post(resend, {}).status_code, 400)
+        self.assertEqual(owner.post(accept, {"confirmed": True}).status_code, 400)
+
+        def confirm(code):
+            return owner.post(accept, {"confirmed": True, "otp": code}).status_code
+
+        for _ in range(5):
+            self.assertEqual(confirm("123456"), 400)
+        self.assertEqual(confirm("000123"), 400)
+        m.Challenge.objects.update(expires=timezone.now() + timedelta(seconds=230))
+        with patch("clinic.delivery_otp.secrets.randbelow", return_value=456):
+            self.assertEqual(self.team.post(resend, {}).status_code, 200)
+        self.assertEqual(confirm("000123"), 400)
+        m.Challenge.objects.update(expires=timezone.now() - timedelta(seconds=1))
+        self.assertEqual(confirm("000456"), 400)
+        self.assertEqual(owner.post(resend, {}).status_code, 200)
+        code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
+        self.assertEqual(confirm(code), 200)
+        self.assertEqual(confirm(code), 400)
+        self.assertEqual(owner.post(resend, {}).status_code, 400)
+
     def test_acceptance(self):
         b = m.Booking.objects.get(status="pending_acceptance")
         url = f"/api/bookings/{b.pk}"

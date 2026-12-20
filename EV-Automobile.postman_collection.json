@@ -1,6 +1,6 @@
 {
   "info": {
-    "name": "Shree Samarth EV - Mobile API v3",
+    "name": "Shree Samarth EV - Mobile API v4",
     "description": "Use GET for reads and POST for all changes. Updates end in /update and removals end in /delete.\n\nChoose a role and screen, then send individual requests. Set baseUrl to your server including /api. All roles sign in through POST /user/login.\n\nCustomer: request the code with customerEmail, set loginOtp and verify. If is_registered is false, set customerName and customerMobile, then send Complete registration within five minutes. Address is optional. If is_registered is true but profile_complete is false, use Complete existing profile. Otherwise go to Home.\n\nAdmin & Staff: sign in with email and password. Admin requests use adminToken and staff requests use teamToken. Each login saves a separate JWT.\n\nDemo step numbers in request descriptions show the cross-role sequence. Use one journey at a time because booking, vehicle and task variables are shared. For sales use the lead ID returned by /leads, not the ride or service booking ID. Set nextFollowupDate as YYYY-MM-DD. Only admins can change assigned. Send requests individually as the folders include alternative actions and deletions.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
@@ -17,7 +17,7 @@
     },
     {
       "key": "deliveryOtp",
-      "value": "123456",
+      "value": "",
       "type": "string"
     },
     {
@@ -1682,6 +1682,52 @@
           "name": "06 Delivery Acceptance",
           "item": [
             {
+              "name": "Resend delivery OTP",
+              "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/bookings/{{booking}}/resend_delivery_otp",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{customerToken}}"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "description": "Only for pending_acceptance. Emails the booking customer. Wait 60 seconds between requests. A new code replaces the previous code."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
               "name": "Visit and self-collection",
               "item": [
                 {
@@ -1747,7 +1793,7 @@
                         }
                       }
                     },
-                    "description": "Demo step 038."
+                    "description": "Demo step 038. Set deliveryOtp locally to the latest emailed code, including leading zeros. Demo only: 123456."
                   },
                   "event": [
                     {
@@ -1863,7 +1909,7 @@
                         }
                       }
                     },
-                    "description": "Demo step 064."
+                    "description": "Demo step 064. Set deliveryOtp locally to the latest emailed code, including leading zeros. Demo only: 123456."
                   },
                   "event": [
                     {
@@ -1979,7 +2025,7 @@
                         }
                       }
                     },
-                    "description": "Demo step 086."
+                    "description": "Demo step 086. Set deliveryOtp locally to the latest emailed code, including leading zeros. Demo only: 123456."
                   },
                   "event": [
                     {
@@ -6566,6 +6612,52 @@
               "name": "04 Handover & Delivery Acceptance",
               "item": [
                 {
+                  "name": "Resend delivery OTP",
+                  "request": {
+                    "method": "POST",
+                    "url": "{{baseUrl}}/bookings/{{booking}}/resend_delivery_otp",
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "type": "string",
+                          "value": "{{teamToken}}"
+                        }
+                      ]
+                    },
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    },
+                    "description": "Only for pending_acceptance. Emails the booking customer. Wait 60 seconds between requests. A new code replaces the previous code."
+                  },
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                          "const result = pm.response.json();",
+                          "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
                   "name": "Visit and self-collection",
                   "item": [
                     {
@@ -6598,7 +6690,7 @@
                             }
                           }
                         },
-                        "description": "Demo step 036."
+                        "description": "Demo step 036. Emails the customer a delivery OTP valid for 5 minutes. For pending_acceptance use Resend delivery OTP."
                       },
                       "event": [
                         {
@@ -6683,7 +6775,7 @@
                             }
                           }
                         },
-                        "description": "Demo step 062."
+                        "description": "Demo step 062. Emails the customer a delivery OTP valid for 5 minutes. For pending_acceptance use Resend delivery OTP."
                       },
                       "event": [
                         {
@@ -6768,7 +6860,7 @@
                             }
                           }
                         },
-                        "description": "Demo step 084."
+                        "description": "Demo step 084. Emails the customer a delivery OTP valid for 5 minutes. For pending_acceptance use Resend delivery OTP."
                       },
                       "event": [
                         {

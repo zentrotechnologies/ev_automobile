@@ -68,6 +68,8 @@ class Collection(LiveServerTestCase):
                 "--env-var",
                 "loginOtp=456789",
                 "--env-var",
+                "deliveryOtp=123456",
+                "--env-var",
                 "baseUrl=" + self.live_server_url + "/api",
                 "--bail",
                 "--reporter-cli-no-assertions",
