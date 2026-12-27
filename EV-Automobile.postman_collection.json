@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Shree Samarth EV - Mobile API v4",
-    "description": "Use GET for reads and POST for all changes. Updates end in /update and removals end in /delete.\n\nChoose a role and screen, then send individual requests. Set baseUrl to your server including /api. All roles sign in through POST /user/login.\n\nCustomer: request the code with customerEmail, set loginOtp and verify. If is_registered is false, set customerName and customerMobile, then send Complete registration within five minutes. Address is optional. If is_registered is true but profile_complete is false, use Complete existing profile. Otherwise go to Home.\n\nAdmin & Staff: sign in with email and password. Admin requests use adminToken and staff requests use teamToken. Each login saves a separate JWT.\n\nDemo step numbers in request descriptions show the cross-role sequence. Use one journey at a time because booking, vehicle and task variables are shared. For sales use the lead ID returned by /leads, not the ride or service booking ID. Set nextFollowupDate as YYYY-MM-DD. Only admins can change assigned. Send requests individually as the folders include alternative actions and deletions.",
+    "description": "Check response.n for success (1) or error (0), even on HTTP 200. Read response.msg and the original response.code for mapped statuses (201, 400, 401, 403, 409, 429, 503). Use GET for reads and POST for all changes. Updates end in /update and removals end in /delete.\n\nChoose a role and screen, then send individual requests. Set baseUrl to your server including /api. All roles sign in through POST /user/login.\n\nCustomer: request the code with customerEmail, set loginOtp and verify. If is_registered is false, set customerName and customerMobile, then send Complete registration within five minutes. Address is optional. If is_registered is true but profile_complete is false, use Complete existing profile. Otherwise go to Home.\n\nAdmin & Staff: sign in with email and password. Admin requests use adminToken and staff requests use teamToken. Each login saves a separate JWT.\n\nDemo step numbers in request descriptions show the cross-role sequence. Use one journey at a time because booking, vehicle and task variables are shared. For sales use the lead ID returned by /leads, not the ride or service booking ID. Set nextFollowupDate as YYYY-MM-DD. Only admins can change assigned. Send requests individually as the folders include alternative actions and deletions.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -316,9 +316,11 @@
                       "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                       "const result = pm.response.json();",
                       "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                      "const payload = result.data;",
-                      "pm.collectionVariables.set(\"loginOtp\", \"\");",
-                      "pm.execution.setNextRequest(null);"
+                      "if (result.response.n === 1) {",
+                      "  const payload = result.data;",
+                      "  pm.collectionVariables.set(\"loginOtp\", \"\");",
+                      "  pm.execution.setNextRequest(null);",
+                      "}"
                     ]
                   }
                 }
@@ -373,14 +375,16 @@
                       "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                       "const result = pm.response.json();",
                       "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                      "const payload = result.data;",
-                      "pm.collectionVariables.set(\"loginOtp\", \"\");",
-                      "pm.test(\"Registration state returned\", () => pm.expect(payload.is_registered).to.be.a(\"boolean\"));",
-                      "if (payload.is_registered === false && payload.registration_token) {",
-                      "  pm.collectionVariables.set(\"registrationToken\", payload.registration_token);",
-                      "} else if (payload.is_registered === true && payload.token) {",
-                      "  pm.collectionVariables.set(\"customerToken\", String(payload.token));",
-                      "  pm.collectionVariables.set(\"customerId\", String(payload.user_id));",
+                      "if (result.response.n === 1) {",
+                      "  const payload = result.data;",
+                      "  pm.collectionVariables.set(\"loginOtp\", \"\");",
+                      "  pm.test(\"Registration state returned\", () => pm.expect(payload.is_registered).to.be.a(\"boolean\"));",
+                      "  if (payload.is_registered === false && payload.registration_token) {",
+                      "    pm.collectionVariables.set(\"registrationToken\", payload.registration_token);",
+                      "  } else if (payload.is_registered === true && payload.token) {",
+                      "    pm.collectionVariables.set(\"customerToken\", String(payload.token));",
+                      "    pm.collectionVariables.set(\"customerId\", String(payload.user_id));",
+                      "  }",
                       "}"
                     ]
                   }
@@ -428,11 +432,13 @@
                       "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                       "const result = pm.response.json();",
                       "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                      "const payload = result.data;",
-                      "if (payload.is_registered === true && payload.token) {",
-                      "  pm.collectionVariables.set(\"customerToken\", String(payload.token));",
-                      "  pm.collectionVariables.set(\"customerId\", String(payload.user_id));",
-                      "  pm.collectionVariables.set(\"registrationToken\", \"\");",
+                      "if (result.response.n === 1) {",
+                      "  const payload = result.data;",
+                      "  if (payload.is_registered === true && payload.token) {",
+                      "    pm.collectionVariables.set(\"customerToken\", String(payload.token));",
+                      "    pm.collectionVariables.set(\"customerId\", String(payload.user_id));",
+                      "    pm.collectionVariables.set(\"registrationToken\", \"\");",
+                      "  }",
                       "}"
                     ]
                   }
@@ -589,8 +595,10 @@
                       "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                       "const result = pm.response.json();",
                       "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                      "const payload = result.data;",
-                      "pm.collectionVariables.set(\"scooter\", String(payload.find(x=>x.name==='Samarth Aerox Pro').id));"
+                      "if (result.response.n === 1) {",
+                      "  const payload = result.data;",
+                      "  pm.collectionVariables.set(\"scooter\", String(payload.find(x=>x.name==='Samarth Aerox Pro').id));",
+                      "}"
                     ]
                   }
                 }
@@ -623,8 +631,10 @@
                       "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                       "const result = pm.response.json();",
                       "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                      "const payload = result.data;",
-                      "pm.collectionVariables.set(\"rideSlot\", String(payload[0].id));"
+                      "if (result.response.n === 1) {",
+                      "  const payload = result.data;",
+                      "  pm.collectionVariables.set(\"rideSlot\", String(payload[0].id));",
+                      "}"
                     ]
                   }
                 }
@@ -671,8 +681,10 @@
                       "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                       "const result = pm.response.json();",
                       "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                      "const payload = result.data;",
-                      "pm.collectionVariables.set(\"ride\", String(payload.id));"
+                      "if (result.response.n === 1) {",
+                      "  const payload = result.data;",
+                      "  pm.collectionVariables.set(\"ride\", String(payload.id));",
+                      "}"
                     ]
                   }
                 }
@@ -746,9 +758,11 @@
                           "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                           "const result = pm.response.json();",
                           "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                          "const payload = result.data;",
-                          "pm.collectionVariables.set(\"ather\", String(payload.find(x=>x.name==='Ather Energy').id));",
-                          "pm.collectionVariables.set(\"ola\", String(payload.find(x=>x.name==='Ola Electric').id));"
+                          "if (result.response.n === 1) {",
+                          "  const payload = result.data;",
+                          "  pm.collectionVariables.set(\"ather\", String(payload.find(x=>x.name==='Ather Energy').id));",
+                          "  pm.collectionVariables.set(\"ola\", String(payload.find(x=>x.name==='Ola Electric').id));",
+                          "}"
                         ]
                       }
                     }
@@ -795,8 +809,10 @@
                           "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                           "const result = pm.response.json();",
                           "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                          "const payload = result.data;",
-                          "pm.collectionVariables.set(\"vehicle\", String(payload.id));"
+                          "if (result.response.n === 1) {",
+                          "  const payload = result.data;",
+                          "  pm.collectionVariables.set(\"vehicle\", String(payload.id));",
+                          "}"
                         ]
                       }
                     }
@@ -843,8 +859,10 @@
                           "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                           "const result = pm.response.json();",
                           "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                          "const payload = result.data;",
-                          "pm.collectionVariables.set(\"vehicle\", String(payload.id));"
+                          "if (result.response.n === 1) {",
+                          "  const payload = result.data;",
+                          "  pm.collectionVariables.set(\"vehicle\", String(payload.id));",
+                          "}"
                         ]
                       }
                     }
@@ -891,8 +909,10 @@
                           "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                           "const result = pm.response.json();",
                           "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                          "const payload = result.data;",
-                          "pm.collectionVariables.set(\"vehicle\", String(payload.id));"
+                          "if (result.response.n === 1) {",
+                          "  const payload = result.data;",
+                          "  pm.collectionVariables.set(\"vehicle\", String(payload.id));",
+                          "}"
                         ]
                       }
                     }
@@ -930,8 +950,10 @@
                           "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                           "const result = pm.response.json();",
                           "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                          "const payload = result.data;",
-                          "pm.collectionVariables.set(\"visitSlot\", String(payload[0].id));"
+                          "if (result.response.n === 1) {",
+                          "  const payload = result.data;",
+                          "  pm.collectionVariables.set(\"visitSlot\", String(payload[0].id));",
+                          "}"
                         ]
                       }
                     }
@@ -964,8 +986,10 @@
                           "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                           "const result = pm.response.json();",
                           "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                          "const payload = result.data;",
-                          "pm.collectionVariables.set(\"pickupSlot\", String(payload[0].id));"
+                          "if (result.response.n === 1) {",
+                          "  const payload = result.data;",
+                          "  pm.collectionVariables.set(\"pickupSlot\", String(payload[0].id));",
+                          "}"
                         ]
                       }
                     }
@@ -1003,8 +1027,10 @@
                           "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                           "const result = pm.response.json();",
                           "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                          "const payload = result.data;",
-                          "pm.collectionVariables.set(\"problem\", String(payload.find(x=>x.name==='Battery Issue').id));"
+                          "if (result.response.n === 1) {",
+                          "  const payload = result.data;",
+                          "  pm.collectionVariables.set(\"problem\", String(payload.find(x=>x.name==='Battery Issue').id));",
+                          "}"
                         ]
                       }
                     }
@@ -1051,8 +1077,10 @@
                           "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                           "const result = pm.response.json();",
                           "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                          "const payload = result.data;",
-                          "pm.collectionVariables.set(\"booking\", String(payload.id));"
+                          "if (result.response.n === 1) {",
+                          "  const payload = result.data;",
+                          "  pm.collectionVariables.set(\"booking\", String(payload.id));",
+                          "}"
                         ]
                       }
                     }
@@ -1099,8 +1127,10 @@
                           "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                           "const result = pm.response.json();",
                           "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                          "const payload = result.data;",
-                          "pm.collectionVariables.set(\"booking\", String(payload.id));"
+                          "if (result.response.n === 1) {",
+                          "  const payload = result.data;",
+                          "  pm.collectionVariables.set(\"booking\", String(payload.id));",
+                          "}"
                         ]
                       }
                     }
@@ -1147,8 +1177,10 @@
                           "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                           "const result = pm.response.json();",
                           "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                          "const payload = result.data;",
-                          "pm.collectionVariables.set(\"booking\", String(payload.id));"
+                          "if (result.response.n === 1) {",
+                          "  const payload = result.data;",
+                          "  pm.collectionVariables.set(\"booking\", String(payload.id));",
+                          "}"
                         ]
                       }
                     }
@@ -1492,8 +1524,10 @@
                           "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                           "const result = pm.response.json();",
                           "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                          "const payload = result.data;",
-                          "pm.collectionVariables.set(\"collectionSlot\", String(payload[0].id));"
+                          "if (result.response.n === 1) {",
+                          "  const payload = result.data;",
+                          "  pm.collectionVariables.set(\"collectionSlot\", String(payload[0].id));",
+                          "}"
                         ]
                       }
                     }
@@ -1573,8 +1607,10 @@
                           "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                           "const result = pm.response.json();",
                           "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                          "const payload = result.data;",
-                          "pm.collectionVariables.set(\"dropSlot\", String(payload[0].id));"
+                          "if (result.response.n === 1) {",
+                          "  const payload = result.data;",
+                          "  pm.collectionVariables.set(\"dropSlot\", String(payload[0].id));",
+                          "}"
                         ]
                       }
                     }
@@ -2538,8 +2574,10 @@
                           "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                           "const result = pm.response.json();",
                           "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                          "const payload = result.data;",
-                          "pm.collectionVariables.set(\"address\", String(payload.id));"
+                          "if (result.response.n === 1) {",
+                          "  const payload = result.data;",
+                          "  pm.collectionVariables.set(\"address\", String(payload.id));",
+                          "}"
                         ]
                       }
                     }
@@ -2735,8 +2773,10 @@
                       "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                       "const result = pm.response.json();",
                       "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                      "const payload = result.data;",
-                      "pm.collectionVariables.set(\"notice\", String(payload.items[0].id));"
+                      "if (result.response.n === 1) {",
+                      "  const payload = result.data;",
+                      "  pm.collectionVariables.set(\"notice\", String(payload.items[0].id));",
+                      "}"
                     ]
                   }
                 }
@@ -2902,10 +2942,12 @@
                       "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                       "const result = pm.response.json();",
                       "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                      "const payload = result.data;",
-                      "pm.collectionVariables.set(\"adminToken\", String(payload.token));",
-                      "pm.collectionVariables.set(\"adminId\", String(payload.user_id));",
-                      "if (result.response.n === 1) pm.collectionVariables.set(\"appointmentToken\", payload.token);"
+                      "if (result.response.n === 1) {",
+                      "  const payload = result.data;",
+                      "  pm.collectionVariables.set(\"adminToken\", String(payload.token));",
+                      "  pm.collectionVariables.set(\"adminId\", String(payload.user_id));",
+                      "  if (result.response.n === 1) pm.collectionVariables.set(\"appointmentToken\", payload.token);",
+                      "}"
                     ]
                   }
                 }
@@ -2945,10 +2987,12 @@
                       "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                       "const result = pm.response.json();",
                       "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                      "const payload = result.data;",
-                      "pm.collectionVariables.set(\"teamToken\", String(payload.token));",
-                      "pm.collectionVariables.set(\"teamId\", String(payload.user_id));",
-                      "if (result.response.n === 1) pm.collectionVariables.set(\"appointmentToken\", payload.token);"
+                      "if (result.response.n === 1) {",
+                      "  const payload = result.data;",
+                      "  pm.collectionVariables.set(\"teamToken\", String(payload.token));",
+                      "  pm.collectionVariables.set(\"teamId\", String(payload.user_id));",
+                      "  if (result.response.n === 1) pm.collectionVariables.set(\"appointmentToken\", payload.token);",
+                      "}"
                     ]
                   }
                 }
@@ -3023,7 +3067,7 @@
                     "type": "text/javascript",
                     "exec": [
                       "pm.test(\"Success\", () => { pm.response.to.have.status(200); pm.expect(pm.response.json().response.n).to.eql(1); });",
-                      "if (pm.response.code === 200) { pm.collectionVariables.set(\"resetOtp\", \"\"); pm.collectionVariables.set(\"resetPassword\", \"\"); }"
+                      "if (pm.response.code === 200 && pm.response.json().response.n === 1) { pm.collectionVariables.set(\"resetOtp\", \"\"); pm.collectionVariables.set(\"resetPassword\", \"\"); }"
                     ]
                   }
                 }
@@ -3061,10 +3105,12 @@
                       "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                       "const result = pm.response.json();",
                       "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                      "const payload = result.data;",
-                      "pm.test(\"sales_overview cards\", () => { for (const key of [\"new_test_ride_leads\", \"today_test_rides\", \"pending_followups\", \"completed_rides\"]) pm.expect(payload.sales_overview[key]).to.be.a(\"number\").and.at.least(0); });",
-                      "pm.test(\"ev_clinic_overview cards\", () => { for (const key of [\"new_bookings\", \"pickups\", \"in_service\", \"ready\", \"deliveries\", \"completed\"]) pm.expect(payload.ev_clinic_overview[key]).to.be.a(\"number\").and.at.least(0); });",
-                      "pm.test(\"Schedule details\", () => { for (const row of payload.schedule) pm.expect(row).to.include.all.keys(\"vehicle_name\", \"job_card_reference\", \"time_label\", \"kind_label\", \"status_label\"); });"
+                      "if (result.response.n === 1) {",
+                      "  const payload = result.data;",
+                      "  pm.test(\"sales_overview cards\", () => { for (const key of [\"new_test_ride_leads\", \"today_test_rides\", \"pending_followups\", \"completed_rides\"]) pm.expect(payload.sales_overview[key]).to.be.a(\"number\").and.at.least(0); });",
+                      "  pm.test(\"ev_clinic_overview cards\", () => { for (const key of [\"new_bookings\", \"pickups\", \"in_service\", \"ready\", \"deliveries\", \"completed\"]) pm.expect(payload.ev_clinic_overview[key]).to.be.a(\"number\").and.at.least(0); });",
+                      "  pm.test(\"Schedule details\", () => { for (const row of payload.schedule) pm.expect(row).to.include.all.keys(\"vehicle_name\", \"job_card_reference\", \"time_label\", \"kind_label\", \"status_label\"); });",
+                      "}"
                     ]
                   }
                 }
@@ -3097,10 +3143,12 @@
                       "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                       "const result = pm.response.json();",
                       "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                      "const payload = result.data;",
-                      "pm.test(\"sales_overview cards\", () => { for (const key of [\"new_test_ride_leads\", \"today_test_rides\", \"pending_followups\", \"completed_rides\"]) pm.expect(payload.sales_overview[key]).to.be.a(\"number\").and.at.least(0); });",
-                      "pm.test(\"ev_clinic_overview cards\", () => { for (const key of [\"new_bookings\", \"pickups\", \"in_service\", \"ready\", \"deliveries\", \"completed\"]) pm.expect(payload.ev_clinic_overview[key]).to.be.a(\"number\").and.at.least(0); });",
-                      "pm.test(\"Schedule details\", () => { for (const row of payload.schedule) pm.expect(row).to.include.all.keys(\"vehicle_name\", \"job_card_reference\", \"time_label\", \"kind_label\", \"status_label\"); });"
+                      "if (result.response.n === 1) {",
+                      "  const payload = result.data;",
+                      "  pm.test(\"sales_overview cards\", () => { for (const key of [\"new_test_ride_leads\", \"today_test_rides\", \"pending_followups\", \"completed_rides\"]) pm.expect(payload.sales_overview[key]).to.be.a(\"number\").and.at.least(0); });",
+                      "  pm.test(\"ev_clinic_overview cards\", () => { for (const key of [\"new_bookings\", \"pickups\", \"in_service\", \"ready\", \"deliveries\", \"completed\"]) pm.expect(payload.ev_clinic_overview[key]).to.be.a(\"number\").and.at.least(0); });",
+                      "  pm.test(\"Schedule details\", () => { for (const row of payload.schedule) pm.expect(row).to.include.all.keys(\"vehicle_name\", \"job_card_reference\", \"time_label\", \"kind_label\", \"status_label\"); });",
+                      "}"
                     ]
                   }
                 }
@@ -3386,8 +3434,10 @@
                           "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                           "const result = pm.response.json();",
                           "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                          "const payload = result.data;",
-                          "if (payload && payload.id) pm.collectionVariables.set(\"lead\", String(payload.id));"
+                          "if (result.response.n === 1) {",
+                          "  const payload = result.data;",
+                          "  if (payload && payload.id) pm.collectionVariables.set(\"lead\", String(payload.id));",
+                          "}"
                         ]
                       }
                     }
@@ -3472,8 +3522,10 @@
                           "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                           "const result = pm.response.json();",
                           "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                          "const payload = result.data;",
-                          "if (result.response.n === 1) pm.collectionVariables.set(\"booking\", String(payload.booking));"
+                          "if (result.response.n === 1) {",
+                          "  const payload = result.data;",
+                          "  if (result.response.n === 1) pm.collectionVariables.set(\"booking\", String(payload.booking));",
+                          "}"
                         ]
                       }
                     }
@@ -5110,8 +5162,10 @@
                               "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                               "const result = pm.response.json();",
                               "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                              "const payload = result.data;",
-                              "pm.collectionVariables.set(\"task\", String(payload.job.tasks[0].id));"
+                              "if (result.response.n === 1) {",
+                              "  const payload = result.data;",
+                              "  pm.collectionVariables.set(\"task\", String(payload.job.tasks[0].id));",
+                              "}"
                             ]
                           }
                         }
@@ -5445,8 +5499,10 @@
                               "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                               "const result = pm.response.json();",
                               "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                              "const payload = result.data;",
-                              "pm.collectionVariables.set(\"task\", String(payload.job.tasks[0].id));"
+                              "if (result.response.n === 1) {",
+                              "  const payload = result.data;",
+                              "  pm.collectionVariables.set(\"task\", String(payload.job.tasks[0].id));",
+                              "}"
                             ]
                           }
                         }
@@ -5780,8 +5836,10 @@
                               "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                               "const result = pm.response.json();",
                               "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                              "const payload = result.data;",
-                              "pm.collectionVariables.set(\"task\", String(payload.job.tasks[0].id));"
+                              "if (result.response.n === 1) {",
+                              "  const payload = result.data;",
+                              "  pm.collectionVariables.set(\"task\", String(payload.job.tasks[0].id));",
+                              "}"
                             ]
                           }
                         }
@@ -7066,8 +7124,10 @@
                           "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                           "const result = pm.response.json();",
                           "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                          "const payload = result.data;",
-                          "pm.execution.setNextRequest(null);"
+                          "if (result.response.n === 1) {",
+                          "  const payload = result.data;",
+                          "  pm.execution.setNextRequest(null);",
+                          "}"
                         ]
                       }
                     }
@@ -7184,8 +7244,10 @@
                           "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                           "const result = pm.response.json();",
                           "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                          "const payload = result.data;",
-                          "pm.collectionVariables.set(\"member\", String(payload.id));"
+                          "if (result.response.n === 1) {",
+                          "  const payload = result.data;",
+                          "  pm.collectionVariables.set(\"member\", String(payload.id));",
+                          "}"
                         ]
                       }
                     }
@@ -7282,8 +7344,10 @@
                           "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                           "const result = pm.response.json();",
                           "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                          "const payload = result.data;",
-                          "pm.collectionVariables.set(\"scootersId\", String(payload.id));"
+                          "if (result.response.n === 1) {",
+                          "  const payload = result.data;",
+                          "  pm.collectionVariables.set(\"scootersId\", String(payload.id));",
+                          "}"
                         ]
                       }
                     }
@@ -7412,8 +7476,10 @@
                           "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                           "const result = pm.response.json();",
                           "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                          "const payload = result.data;",
-                          "pm.collectionVariables.set(\"brandsId\", String(payload.id));"
+                          "if (result.response.n === 1) {",
+                          "  const payload = result.data;",
+                          "  pm.collectionVariables.set(\"brandsId\", String(payload.id));",
+                          "}"
                         ]
                       }
                     }
@@ -7542,8 +7608,10 @@
                           "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                           "const result = pm.response.json();",
                           "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                          "const payload = result.data;",
-                          "pm.collectionVariables.set(\"problemsId\", String(payload.id));"
+                          "if (result.response.n === 1) {",
+                          "  const payload = result.data;",
+                          "  pm.collectionVariables.set(\"problemsId\", String(payload.id));",
+                          "}"
                         ]
                       }
                     }
@@ -7705,8 +7773,10 @@
                           "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                           "const result = pm.response.json();",
                           "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                          "const payload = result.data;",
-                          "pm.collectionVariables.set(\"slotsId\", String(payload.id));"
+                          "if (result.response.n === 1) {",
+                          "  const payload = result.data;",
+                          "  pm.collectionVariables.set(\"slotsId\", String(payload.id));",
+                          "}"
                         ]
                       }
                     }
@@ -8177,8 +8247,10 @@
                       "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                       "const result = pm.response.json();",
                       "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                      "const payload = result.data;",
-                      "if (result.response.n === 1) pm.collectionVariables.set(\"booking\", String(payload.booking));"
+                      "if (result.response.n === 1) {",
+                      "  const payload = result.data;",
+                      "  if (result.response.n === 1) pm.collectionVariables.set(\"booking\", String(payload.booking));",
+                      "}"
                     ]
                   }
                 }
@@ -8225,8 +8297,10 @@
                       "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                       "const result = pm.response.json();",
                       "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                      "const payload = result.data;",
-                      "if (result.response.n === 1) pm.collectionVariables.set(\"booking\", String(payload.id));"
+                      "if (result.response.n === 1) {",
+                      "  const payload = result.data;",
+                      "  if (result.response.n === 1) pm.collectionVariables.set(\"booking\", String(payload.id));",
+                      "}"
                     ]
                   }
                 }
@@ -8273,8 +8347,10 @@
                       "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                       "const result = pm.response.json();",
                       "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                      "const payload = result.data;",
-                      "if (result.response.n === 1) pm.collectionVariables.set(\"booking\", String(payload.id));"
+                      "if (result.response.n === 1) {",
+                      "  const payload = result.data;",
+                      "  if (result.response.n === 1) pm.collectionVariables.set(\"booking\", String(payload.id));",
+                      "}"
                     ]
                   }
                 }
@@ -8321,8 +8397,10 @@
                       "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
                       "const result = pm.response.json();",
                       "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
-                      "const payload = result.data;",
-                      "if (result.response.n === 1) pm.collectionVariables.set(\"booking\", String(payload.id));"
+                      "if (result.response.n === 1) {",
+                      "  const payload = result.data;",
+                      "  if (result.response.n === 1) pm.collectionVariables.set(\"booking\", String(payload.id));",
+                      "}"
                     ]
                   }
                 }

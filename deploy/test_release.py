@@ -1,3 +1,5 @@
+import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,6 +9,28 @@ import ev_release as deploy
 
 
 class ReleaseChecks(unittest.TestCase):
+    @patch.object(deploy.urllib.request, "urlopen")
+    def test_health_requires_authentication_error(self, open_url):
+        headers = {"WWW-Authenticate": "Bearer"}
+        old = {"response": {"n": 0, "status": "error"}}
+        open_url.side_effect = deploy.urllib.error.HTTPError(
+            "http://localhost",
+            401,
+            "Unauthorized",
+            headers,
+            io.BytesIO(json.dumps(old).encode()),
+        )
+        self.assertTrue(deploy.healthy())
+        open_url.side_effect = None
+        for code, expected in [(401, True), (403, False), (503, False), (None, False)]:
+            reply = io.BytesIO(
+                json.dumps({"response": {**old["response"], "code": code}}).encode()
+            )
+            reply.code = 200
+            reply.headers = headers
+            open_url.return_value = reply
+            self.assertEqual(deploy.healthy(), expected)
+
     def test_archive_and_unpack_real_commit(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"

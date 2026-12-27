@@ -32,9 +32,41 @@ class Workflows(TestCase):
         self.team = self.session("team@example.com")
         self.admin = self.session("admin@example.com")
 
+    def api_code(self, result):
+        """Check transport and envelope independently before comparing business codes."""
+        self.assertEqual(result.status_code, 200)
+        meta = result.data["response"]
+        code = meta.get("code", 200)
+        self.assertEqual(meta["n"], int(code < 400))
+        self.assertEqual(meta["status"], "success" if code < 400 else "error")
+        self.assertTrue(meta["msg"].strip())
+        return code
+
+    def test_mobile_response_codes(self):
+        from django.db import IntegrityError
+        from rest_framework.exceptions import Throttled
+        from clinic.views import Screens
+
+        for exc, code in [(IntegrityError(), 409), (Throttled(wait=30), 429)]:
+            with patch.object(Screens, "dashboard", side_effect=exc):
+                result = self.admin.get("/api/home")
+            self.assertEqual(self.api_code(result), code)
+            if code == 429:
+                self.assertEqual(result["Retry-After"], "30")
+        denied = APIClient().get("/api/home")
+        self.assertEqual(self.api_code(denied), 401)
+        self.assertEqual(denied["WWW-Authenticate"], "Bearer")
+        invalid = self.admin.post("/api/brands", {})
+        self.assertEqual(self.api_code(invalid), 400)
+        self.assertIn("name", invalid.data["response"]["msg"])
+        self.assertIn("name", invalid.data["data"])
+        created = self.admin.post("/api/brands", {"name": "Test brand"})
+        self.assertEqual(self.api_code(created), 201)
+        self.assertEqual(created.data["response"]["msg"], "Created successfully")
+
     def email_code(self, email):
         r = APIClient().post("/api/user/login", {"email": email})
-        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(self.api_code(r), 200, r.data)
         self.assertEqual(mail.outbox[-1].to, [email.lower()])
         code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
         self.assertNotIn(code, str(r.data))
@@ -49,7 +81,7 @@ class Workflows(TestCase):
             r = client.post(
                 "/api/user/login", {"email": email, "otp": self.email_code(email)}
             )
-        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(self.api_code(r), 200, r.data)
         client.credentials(HTTP_AUTHORIZATION="Bearer " + r.data["data"]["token"])
         return client
 
@@ -58,14 +90,16 @@ class Workflows(TestCase):
 
     def test_login_logout_rotation(self):
         other = self.session("9000000001")
-        self.assertEqual(self.customer.get("/api/home").status_code, 401)
-        self.assertEqual(other.post("/api/user/logout").status_code, 200)
-        self.assertEqual(other.get("/api/home").status_code, 401)
-        self.assertEqual(APIClient().get("/api/bookings").status_code, 401)
+        self.assertEqual(self.api_code(self.customer.get("/api/home")), 401)
+        self.assertEqual(self.api_code(other.post("/api/user/logout")), 200)
+        self.assertEqual(self.api_code(other.get("/api/home")), 401)
+        self.assertEqual(self.api_code(APIClient().get("/api/bookings")), 401)
         self.assertEqual(
-            APIClient()
-            .post("/api/user/login", {"mobileNumber": "9000000100", "otp": "123456"})
-            .status_code,
+            self.api_code(
+                APIClient().post(
+                    "/api/user/login", {"mobileNumber": "9000000100", "otp": "123456"}
+                )
+            ),
             400,
         )
 
@@ -94,33 +128,35 @@ class Workflows(TestCase):
         client = APIClient()
         url = "/api/user/register"
         self.assertEqual(
-            client.post(url, {**body, "registration_token": token + "x"}).status_code,
+            self.api_code(
+                client.post(url, {**body, "registration_token": token + "x"})
+            ),
             400,
         )
         self.assertEqual(
-            client.post(url, {**body, "mobileNumber": "9000000001"}).status_code, 400
+            self.api_code(client.post(url, {**body, "mobileNumber": "9000000001"})), 400
         )
-        self.assertEqual(client.post(url, {**body, "Username": ""}).status_code, 400)
+        self.assertEqual(self.api_code(client.post(url, {**body, "Username": ""})), 400)
         del body["registration_token"]
-        self.assertEqual(client.post(url, body).status_code, 400)
+        self.assertEqual(self.api_code(client.post(url, body)), 400)
         client.credentials(HTTP_AUTHORIZATION="Bearer " + token + "x")
-        self.assertEqual(client.post(url, body).status_code, 400)
+        self.assertEqual(self.api_code(client.post(url, body)), 400)
         client.credentials(HTTP_AUTHORIZATION="Bearer " + token)
         r = client.post(url, body)
-        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(self.api_code(r), 200, r.data)
         self.assertTrue(r.data["data"]["is_registered"])
         self.assertTrue(r.data["data"]["profile_complete"])
         self.assertEqual(r.data["data"]["user_email"], "nina@example.com")
-        self.assertEqual(client.post(url, body).status_code, 400)
+        self.assertEqual(self.api_code(client.post(url, body)), 400)
         client.credentials(HTTP_AUTHORIZATION="Bearer " + r.data["data"]["token"])
-        self.assertEqual(client.get("/api/home").status_code, 200)
+        self.assertEqual(self.api_code(client.get("/api/home")), 200)
         self.assertEqual(r.data["data"]["user_role"], "customer")
         self.assertEqual(
-            self.customer.post("/api/user/createuser", {}).status_code, 403
+            self.api_code(self.customer.post("/api/user/createuser", {})), 403
         )
-        self.assertEqual(self.team.get("/api/reports").status_code, 403)
+        self.assertEqual(self.api_code(self.team.get("/api/reports")), 403)
         self.assertEqual(
-            self.customer.post("/api/brands", {"name": "Test"}).status_code, 403
+            self.api_code(self.customer.post("/api/brands", {"name": "Test"})), 403
         )
 
     def test_registration_expiry(self):
@@ -128,18 +164,20 @@ class Workflows(TestCase):
         payload = {"email": email, "otp": self.email_code(email)}
         c = APIClient()
         result = c.post("/api/user/login", payload)
-        self.assertEqual(c.post("/api/user/login", payload).status_code, 400)
+        self.assertEqual(self.api_code(c.post("/api/user/login", payload)), 400)
         token = result.data["data"]["registration_token"]
         m.Challenge.objects.update(expires=timezone.now() - timedelta(seconds=1))
         self.assertEqual(
-            c.post(
-                "/api/user/register",
-                {
-                    "registration_token": token,
-                    "Username": "Riya",
-                    "mobileNumber": "9123456789",
-                },
-            ).status_code,
+            self.api_code(
+                c.post(
+                    "/api/user/register",
+                    {
+                        "registration_token": token,
+                        "Username": "Riya",
+                        "mobileNumber": "9123456789",
+                    },
+                )
+            ),
             400,
         )
         self.assertFalse(User.objects.filter(email=email).exists())
@@ -164,9 +202,11 @@ class Workflows(TestCase):
                 "address": "Pune",
             },
         )
-        self.assertEqual(update.status_code, 200, update.data)
+        self.assertEqual(self.api_code(update), 200, update.data)
         self.assertEqual(str(update.data["data"]["mobileNumber"]), "9123456789")
-        self.assertEqual(c.post(url, {"mobileNumber": "9123456790"}).status_code, 400)
+        self.assertEqual(
+            self.api_code(c.post(url, {"mobileNumber": "9123456790"})), 400
+        )
         result = c.post(
             "/api/user/login", {"email": email, "otp": self.email_code(email)}
         )
@@ -181,8 +221,8 @@ class Workflows(TestCase):
         r = self.admin.post(
             f"/api/user/members/{user.pk}/update", {"isActive": False}, format="json"
         )
-        self.assertEqual(r.status_code, 200, r.data)
-        self.assertEqual(sales.get("/api/home").status_code, 401)
+        self.assertEqual(self.api_code(r), 200, r.data)
+        self.assertEqual(self.api_code(sales.get("/api/home")), 401)
 
     def test_history_and_notes(self):
         b = m.Booking.objects.get(status="servicing")
@@ -195,16 +235,18 @@ class Workflows(TestCase):
                 "update": "Ready for inspection",
             },
         )
-        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(self.api_code(r), 200, r.data)
         data = self.customer.get(url).data["data"]
         self.assertNotIn("internal", data)
         self.assertNotIn("diagnosis", data["job"])
         self.assertEqual(data["job"]["update"], "Ready for inspection")
         self.assertEqual(
-            self.customer.post(url + "/job/update", {"summary": "x"}).status_code, 403
+            self.api_code(self.customer.post(url + "/job/update", {"summary": "x"})),
+            403,
         )
         self.assertEqual(
-            self.customer.post(f"/api/vehicles/{b.vehicle_id}/delete").status_code, 200
+            self.api_code(self.customer.post(f"/api/vehicles/{b.vehicle_id}/delete")),
+            200,
         )
         self.assertEqual(
             self.customer.get(url).data["data"]["snapshot"]["model"], "450X"
@@ -220,37 +262,43 @@ class Workflows(TestCase):
             "scooter": m.Scooter.objects.first().pk,
             "date": date.isoformat(),
         }
-        self.assertEqual(self.customer.post("/api/bookings", data).status_code, 200)
-        self.assertEqual(self.customer.post("/api/bookings", data).status_code, 400)
+        self.assertEqual(self.api_code(self.customer.post("/api/bookings", data)), 200)
+        self.assertEqual(self.api_code(self.customer.post("/api/bookings", data)), 400)
         data["date"] = (date + timedelta(days=1)).isoformat()
         self.assertEqual(
-            self.admin.post(
-                "/api/business/update", {"holidays": [data["date"]]}, format="json"
-            ).status_code,
+            self.api_code(
+                self.admin.post(
+                    "/api/business/update", {"holidays": [data["date"]]}, format="json"
+                )
+            ),
             200,
         )
-        self.assertEqual(self.customer.post("/api/bookings", data).status_code, 400)
+        self.assertEqual(self.api_code(self.customer.post("/api/bookings", data)), 400)
         data["date"] = "2000-01-01"
-        self.assertEqual(self.customer.post("/api/bookings", data).status_code, 400)
+        self.assertEqual(self.api_code(self.customer.post("/api/bookings", data)), 400)
 
     def test_job_controls(self):
         url = self.booking("received")
         self.assertEqual(
-            self.team.post(url + "/update_status", {"status": "accepted"}).status_code,
+            self.api_code(
+                self.team.post(url + "/update_status", {"status": "accepted"})
+            ),
             400,
         )
         body = {"expected": (timezone.now() + timedelta(days=1)).isoformat()}
-        self.assertEqual(self.team.post(url + "/job", body).status_code, 200)
-        self.assertEqual(self.team.post(url + "/job", body).status_code, 400)
+        self.assertEqual(self.api_code(self.team.post(url + "/job", body)), 200)
+        self.assertEqual(self.api_code(self.team.post(url + "/job", body)), 400)
         self.assertEqual(
-            self.team.post(url + "/update_status", {"status": "ready"}).status_code,
+            self.api_code(self.team.post(url + "/update_status", {"status": "ready"})),
             400,
         )
         self.assertEqual(
-            self.team.post(
-                self.booking("waiting_parts") + "/update_status",
-                {"status": "servicing"},
-            ).status_code,
+            self.api_code(
+                self.team.post(
+                    self.booking("waiting_parts") + "/update_status",
+                    {"status": "servicing"},
+                )
+            ),
             200,
         )
 
@@ -268,37 +316,39 @@ class Workflows(TestCase):
             "condition": "Good",
             "remarks": "Keys returned",
         }
-        self.assertEqual(owner.post(resend, {}).status_code, 400)
+        self.assertEqual(self.api_code(owner.post(resend, {})), 400)
         with patch("clinic.delivery_otp.send_mail", side_effect=OSError):
-            self.assertEqual(self.team.post(url + "/handover", body).status_code, 503)
+            self.assertEqual(
+                self.api_code(self.team.post(url + "/handover", body)), 503
+            )
         b.refresh_from_db()
         self.assertEqual(b.status, "collection")
         with patch("clinic.delivery_otp.secrets.randbelow", return_value=123):
             result = self.team.post(url + "/handover", body)
-        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(self.api_code(result), 200, result.data)
         self.assertEqual(mail.outbox[-1].to, [b.customer.email])
         self.assertIn("000123", mail.outbox[-1].body)
         self.assertNotIn("000123", str(result.data))
-        self.assertEqual(owner.post(resend, {}).status_code, 400)
-        self.assertEqual(owner.post(accept, {"confirmed": True}).status_code, 400)
+        self.assertEqual(self.api_code(owner.post(resend, {})), 400)
+        self.assertEqual(self.api_code(owner.post(accept, {"confirmed": True})), 400)
 
         def confirm(code):
-            return owner.post(accept, {"confirmed": True, "otp": code}).status_code
+            return self.api_code(owner.post(accept, {"confirmed": True, "otp": code}))
 
         for _ in range(5):
             self.assertEqual(confirm("123456"), 400)
         self.assertEqual(confirm("000123"), 400)
         m.Challenge.objects.update(expires=timezone.now() + timedelta(seconds=230))
         with patch("clinic.delivery_otp.secrets.randbelow", return_value=456):
-            self.assertEqual(self.team.post(resend, {}).status_code, 200)
+            self.assertEqual(self.api_code(self.team.post(resend, {})), 200)
         self.assertEqual(confirm("000123"), 400)
         m.Challenge.objects.update(expires=timezone.now() - timedelta(seconds=1))
         self.assertEqual(confirm("000456"), 400)
-        self.assertEqual(owner.post(resend, {}).status_code, 200)
+        self.assertEqual(self.api_code(owner.post(resend, {})), 200)
         code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
         self.assertEqual(confirm(code), 200)
         self.assertEqual(confirm(code), 400)
-        self.assertEqual(owner.post(resend, {}).status_code, 400)
+        self.assertEqual(self.api_code(owner.post(resend, {})), 400)
 
     def test_acceptance(self):
         b = m.Booking.objects.get(status="pending_acceptance")
@@ -306,26 +356,27 @@ class Workflows(TestCase):
         owner = self.session(str(b.customer.mobileNumber))
         body = {"otp": "123456", "confirmed": True}
         self.assertEqual(self.customer.post(url + "/accept", body).status_code, 404)
-        self.assertEqual(self.team.post(url + "/accept", body).status_code, 403)
+        self.assertEqual(self.api_code(self.team.post(url + "/accept", body)), 403)
         self.assertEqual(
-            owner.post(url + "/issue", {"remarks": "Missing charger"}).status_code, 200
+            self.api_code(owner.post(url + "/issue", {"remarks": "Missing charger"})),
+            200,
         )
         b.refresh_from_db()
         self.assertEqual(b.status, "pending_acceptance")
         self.assertEqual(
-            owner.post(
-                url + "/accept", {"otp": "999999", "confirmed": True}
-            ).status_code,
+            self.api_code(
+                owner.post(url + "/accept", {"otp": "999999", "confirmed": True})
+            ),
             400,
         )
         self.assertEqual(
-            owner.post(
-                url + "/accept", {"otp": "123456", "confirmed": False}
-            ).status_code,
+            self.api_code(
+                owner.post(url + "/accept", {"otp": "123456", "confirmed": False})
+            ),
             400,
         )
-        self.assertEqual(owner.post(url + "/accept", body).status_code, 200)
-        self.assertEqual(owner.post(url + "/accept", body).status_code, 400)
+        self.assertEqual(self.api_code(owner.post(url + "/accept", body)), 200)
+        self.assertEqual(self.api_code(owner.post(url + "/accept", body)), 400)
         self.assertEqual(self.customer.get(url + "/receipt").status_code, 404)
         receipt = self.team.get(url + "/receipt")
         self.assertTrue(b"".join(receipt.streaming_content).startswith(b"%PDF"))
@@ -355,37 +406,45 @@ class Workflows(TestCase):
             [],
         )
         self.assertEqual(
-            self.team.post(
-                url + "/update", {"status": "cancelled", "remarks": "Changed plans"}
-            ).status_code,
+            self.api_code(
+                self.team.post(
+                    url + "/update", {"status": "cancelled", "remarks": "Changed plans"}
+                )
+            ),
             200,
         )
         self.assertEqual(
             self.team.get("/api/leads?followup=pending").json()["data"], []
         )
         self.assertEqual(
-            self.admin.post(
-                "/api/sales",
-                {"lead": lead.pk, "scooter": ride.scooter_id, "amount": "2000"},
-            ).status_code,
+            self.api_code(
+                self.admin.post(
+                    "/api/sales",
+                    {"lead": lead.pk, "scooter": ride.scooter_id, "amount": "2000"},
+                )
+            ),
             400,
         )
         sales = self.session("neha@example.com")
         service = m.Booking.objects.get(status="pickup_scheduled")
         member = str(User.objects.get(email="team@example.com").pk)
         self.assertEqual(
-            sales.post(url + "/update", {"assigned": member}).status_code, 403
+            self.api_code(sales.post(url + "/update", {"assigned": member})), 403
         )
         self.assertEqual(
-            self.team.post(
-                f"/api/bookings/{service.pk}/update_status", {"assigned": member}
-            ).status_code,
+            self.api_code(
+                self.team.post(
+                    f"/api/bookings/{service.pk}/update_status", {"assigned": member}
+                )
+            ),
             403,
         )
         self.assertEqual(
-            self.admin.post(
-                f"/api/bookings/{service.pk}/update_status", {"assigned": member}
-            ).status_code,
+            self.api_code(
+                self.admin.post(
+                    f"/api/bookings/{service.pk}/update_status", {"assigned": member}
+                )
+            ),
             200,
         )
 
@@ -400,12 +459,12 @@ class Workflows(TestCase):
         }
         count = User.objects.count()
         result = self.team.post("/api/leads", body, format="json")
-        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(self.api_code(result), 200, result.data)
         lead = result.data["data"]["id"]
         self.assertEqual(User.objects.count(), count)
         url = f"/api/leads/{lead}"
-        self.assertEqual(self.customer.get(url).status_code, 403)
-        self.assertEqual(self.customer.get("/api/sales").status_code, 403)
+        self.assertEqual(self.api_code(self.customer.get(url)), 403)
+        self.assertEqual(self.api_code(self.customer.get("/api/sales")), 403)
         self.assertEqual(
             self.team.get("/api/home").data["data"]["sales_overview"][
                 "pending_followups"
@@ -419,9 +478,9 @@ class Workflows(TestCase):
             "notes": "Call after lunch",
             "next_followup_date": (today - timedelta(days=1)).isoformat(),
         }
-        self.assertEqual(self.team.post(url + "/followups", entry).status_code, 400)
+        self.assertEqual(self.api_code(self.team.post(url + "/followups", entry)), 400)
         entry["next_followup_date"] = (today + timedelta(days=2)).isoformat()
-        self.assertEqual(self.team.post(url + "/followups", entry).status_code, 200)
+        self.assertEqual(self.api_code(self.team.post(url + "/followups", entry)), 200)
         self.assertEqual(
             self.admin.get(url + "/followups").data["data"][0]["notes"], entry["notes"]
         )
@@ -429,27 +488,29 @@ class Workflows(TestCase):
             self.team.get("/api/leads?followup=upcoming").data["data"][0]["id"], lead
         )
         self.assertEqual(
-            self.team.post(
-                url + "/followups",
-                {"notes": "No further contact", "next_followup_date": None},
-                format="json",
-            ).status_code,
+            self.api_code(
+                self.team.post(
+                    url + "/followups",
+                    {"notes": "No further contact", "next_followup_date": None},
+                    format="json",
+                )
+            ),
             200,
         )
         self.assertEqual(self.team.get("/api/leads?followup=pending").data["data"], [])
         self.team.post(url + "/followups", entry)
         sale = {"lead": lead, "amount": "75000.00", "scooter": scooter}
         self.assertEqual(
-            self.team.post("/api/sales", {**sale, "amount": "0"}).status_code, 400
+            self.api_code(self.team.post("/api/sales", {**sale, "amount": "0"})), 400
         )
         r = self.team.post("/api/sales", sale)
-        self.assertEqual(r.status_code, 200, r.data)
-        self.assertEqual(self.team.post("/api/sales", sale).status_code, 400)
+        self.assertEqual(self.api_code(r), 200, r.data)
+        self.assertEqual(self.api_code(self.team.post("/api/sales", sale)), 400)
         self.assertEqual(
             self.team.get("/api/sales").data["data"][0]["amount"], "75000.00"
         )
         self.assertTrue(self.team.get(url).data["data"]["converted"])
-        self.assertEqual(self.team.post(url + "/followups", entry).status_code, 400)
+        self.assertEqual(self.api_code(self.team.post(url + "/followups", entry)), 400)
         self.assertEqual(self.team.get("/api/leads?followup=pending").data["data"], [])
         self.assertEqual(
             self.team.get("/api/leads?status=converted").data["data"][0]["id"], lead
@@ -458,7 +519,9 @@ class Workflows(TestCase):
     def test_lead_admin_assignment(self):
         staff = self.admin.get("/api/bookings/sales_members").json()["data"]
         self.assertTrue(all(u["userRole"] in ("sales", "admin", "team") for u in staff))
-        self.assertEqual(self.team.get("/api/bookings/sales_members").status_code, 403)
+        self.assertEqual(
+            self.api_code(self.team.get("/api/bookings/sales_members")), 403
+        )
         target = next(u["id"] for u in staff if u["userRole"] == "sales")
         assign = {"assigned": target}
         body = {
@@ -467,11 +530,12 @@ class Workflows(TestCase):
             "scooter": m.Scooter.objects.first().pk,
             **assign,
         }
-        self.assertEqual(self.team.post("/api/leads", body).status_code, 403)
+        self.assertEqual(self.api_code(self.team.post("/api/leads", body)), 403)
         walkin = self.admin.post("/api/leads", body).json()["data"]
         self.assertEqual(walkin["assigned"], target)
         self.assertEqual(
-            self.team.post(f"/api/leads/{walkin['id']}/update", assign).status_code, 403
+            self.api_code(self.team.post(f"/api/leads/{walkin['id']}/update", assign)),
+            403,
         )
         ride = next(
             x
@@ -482,14 +546,15 @@ class Workflows(TestCase):
         old = f"/api/bookings/{ride['booking']}"
         for path in (url + "/update", old + "/update_status"):
             self.assertEqual(
-                self.team.post(path, {**assign, "status": "confirmed"}).status_code, 403
+                self.api_code(self.team.post(path, {**assign, "status": "confirmed"})),
+                403,
             )
-            self.assertEqual(self.admin.post(path, assign).status_code, 200)
+            self.assertEqual(self.api_code(self.admin.post(path, assign)), 200)
         self.assertTrue(self.admin.get(url).json()["data"]["can_assign"])
         self.assertFalse(self.team.get(url).json()["data"]["can_assign"])
         for status in ("confirmed", "completed"):
             self.assertEqual(
-                self.team.post(url + "/update", {"status": status}).status_code, 200
+                self.api_code(self.team.post(url + "/update", {"status": status})), 200
             )
         result = self.team.post(
             url + "/followups",
@@ -498,17 +563,17 @@ class Workflows(TestCase):
                 "next_followup_date": timezone.localdate().isoformat(),
             },
         )
-        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(self.api_code(result), 200, result.data)
         self.assertNotIn("Private offer", str(self.team.get(old).json()))
         self.assertEqual(
-            self.team.post(url + "/update", {"converted": True}).status_code, 200
+            self.api_code(self.team.post(url + "/update", {"converted": True})), 200
         )
         self.assertEqual(
             self.team.get("/api/leads?followup=pending").json()["data"], []
         )
         User.objects.filter(email="team@example.com").update(userRole="service")
-        self.assertEqual(self.team.get("/api/leads").status_code, 403)
-        self.assertEqual(self.team.get("/api/sales").status_code, 403)
+        self.assertEqual(self.api_code(self.team.get("/api/leads")), 403)
+        self.assertEqual(self.api_code(self.team.get("/api/sales")), 403)
 
     def test_operations_dashboard(self):
         m.Booking.objects.filter(status="pickup_scheduled").update(
@@ -516,7 +581,7 @@ class Workflows(TestCase):
         )
         for client in (self.admin, self.team):
             response = client.get("/api/home")
-            self.assertEqual(response.status_code, 200, response.data)
+            self.assertEqual(self.api_code(response), 200, response.data)
             data = response.json()["data"]
             self.assertEqual(
                 data["sales_overview"],
@@ -606,7 +671,7 @@ class Workflows(TestCase):
                 r = client.post(
                     f"/api/bookings/{b.pk}/photos", {"image": photo, "stage": "problem"}
                 )
-                self.assertEqual(r.status_code, 200 if i < 5 else 400, r.data)
+                self.assertEqual(self.api_code(r), 200 if i < 5 else 400, r.data)
             url = f"/api/bookings/{b.pk}/photos/{b.photos.first().pk}"
             self.assertEqual(self.customer.get(url).status_code, 404)
             self.team.get(url).close()
@@ -617,16 +682,19 @@ class Workflows(TestCase):
         payload = {"email": "RAHUL@example.com"}
         payload["otp"] = self.email_code(payload["email"])
         self.assertEqual(
-            client.post("/api/user/login", {"email": payload["email"]}).status_code, 400
-        )
-        self.assertEqual(
-            client.post(
-                "/api/user/login", {**payload, "email": "other@example.com"}
-            ).status_code,
+            self.api_code(client.post("/api/user/login", {"email": payload["email"]})),
             400,
         )
-        self.assertEqual(client.post("/api/user/login", payload).status_code, 200)
-        self.assertEqual(client.post("/api/user/login", payload).status_code, 400)
+        self.assertEqual(
+            self.api_code(
+                client.post(
+                    "/api/user/login", {**payload, "email": "other@example.com"}
+                )
+            ),
+            400,
+        )
+        self.assertEqual(self.api_code(client.post("/api/user/login", payload)), 200)
+        self.assertEqual(self.api_code(client.post("/api/user/login", payload)), 400)
 
     def test_get_post_contract(self):
         for method in ["PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"]:
@@ -636,30 +704,31 @@ class Workflows(TestCase):
             self.customer.get("/api/user/currentUserDetails/update").status_code, 405
         )
         self.assertEqual(
-            self.customer.post("/api/business/update", {"contact": "x"}).status_code,
+            self.api_code(self.customer.post("/api/business/update", {"contact": "x"})),
             403,
         )
         address = self.customer.get("/api/addresses").data["data"][0]["id"]
         path = f"/api/addresses/{address}"
         self.assertEqual(
-            self.customer.post(path + "/update", {"landmark": "Temple"}).status_code,
+            self.api_code(self.customer.post(path + "/update", {"landmark": "Temple"})),
             200,
         )
         self.assertEqual(self.customer.get(path + "/delete").status_code, 405)
-        self.assertEqual(self.customer.post(path + "/delete").status_code, 200)
+        self.assertEqual(self.api_code(self.customer.post(path + "/delete")), 200)
         self.assertEqual(self.customer.get(path).status_code, 404)
 
     def test_task_post_actions(self):
         b = m.Booking.objects.get(status="servicing")
         task = b.job.tasks.first()
         path = f"/api/bookings/{b.pk}/tasks/{task.pk}"
-        self.assertEqual(self.customer.post(path + "/delete").status_code, 403)
+        self.assertEqual(self.api_code(self.customer.post(path + "/delete")), 403)
         self.assertEqual(
-            self.team.post(path + "/update", {"status": "completed"}).status_code, 200
+            self.api_code(self.team.post(path + "/update", {"status": "completed"})),
+            200,
         )
         task.refresh_from_db()
         self.assertEqual(task.status, "completed")
-        self.assertEqual(self.team.post(path + "/delete").status_code, 200)
+        self.assertEqual(self.api_code(self.team.post(path + "/delete")), 200)
         self.assertFalse(b.job.tasks.filter(pk=task.pk).exists())
 
     def test_team_appointments(self):
@@ -683,26 +752,30 @@ class Workflows(TestCase):
             "vehicle": m.Vehicle.objects.get(owner=owner).pk,
             "problems": [m.Problem.objects.first().pk],
         }
-        self.assertEqual(self.customer.post(url, ride).status_code, 400)
+        self.assertEqual(self.api_code(self.customer.post(url, ride)), 400)
         self.assertEqual(
-            self.team.post(url, dict(ride, assigned=str(owner.pk))).status_code, 403
+            self.api_code(self.team.post(url, dict(ride, assigned=str(owner.pk)))), 403
         )
         self.assertEqual(
-            self.team.post(
-                url,
-                dict(visit, vehicle=m.Vehicle.objects.exclude(owner=owner).first().pk),
-                format="json",
-            ).status_code,
+            self.api_code(
+                self.team.post(
+                    url,
+                    dict(
+                        visit, vehicle=m.Vehicle.objects.exclude(owner=owner).first().pk
+                    ),
+                    format="json",
+                )
+            ),
             400,
         )
         self.assertEqual(
-            self.session("neha@example.com")
-            .post(url, visit, format="json")
-            .status_code,
+            self.api_code(
+                self.session("neha@example.com").post(url, visit, format="json")
+            ),
             403,
         )
         self.assertEqual(
-            self.session("samir@example.com").post(url, ride).status_code, 403
+            self.api_code(self.session("samir@example.com").post(url, ride)), 403
         )
         for client in (self.admin, self.team):
             for payload in (
@@ -719,12 +792,12 @@ class Workflows(TestCase):
                 ),
             ):
                 r = client.post(url, payload, format="json")
-                self.assertEqual(r.status_code, 200, r.data)
+                self.assertEqual(self.api_code(r), 200, r.data)
                 pk = r.data["data"]["id"]
                 b = m.Booking.objects.get(pk=pk)
                 self.assertEqual(b.customer, owner)
                 self.assertEqual(hasattr(b, "pickup"), "address" in payload)
-                self.assertEqual(self.customer.get(f"{url}/{pk}").status_code, 200)
+                self.assertEqual(self.api_code(self.customer.get(f"{url}/{pk}")), 200)
                 end = f"{url}/{pk}/update_status"
                 for change in (
                     {"status": "confirmed"},
@@ -732,7 +805,7 @@ class Workflows(TestCase):
                     {"status": "cancelled", "remarks": "Requested"},
                 ):
                     result = client.post(end, change)
-                    self.assertEqual(result.status_code, 200, result.data)
+                    self.assertEqual(self.api_code(result), 200, result.data)
 
     def test_walkin_appointment(self):
         member = User.objects.get(email="team@example.com")
@@ -752,17 +825,19 @@ class Workflows(TestCase):
         url = base + "/book_appointment"
         ride = {"date": day, "slot": m.Slot.objects.filter(kind="ride").first().pk}
         count = m.Lead.objects.count()
-        self.assertEqual(self.customer.post(url, ride).status_code, 403)
+        self.assertEqual(self.api_code(self.customer.post(url, ride)), 403)
         self.assertEqual(
-            self.team.post(url, dict(ride, assigned=str(member.pk))).status_code, 403
+            self.api_code(self.team.post(url, dict(ride, assigned=str(member.pk)))), 403
         )
         self.assertEqual(
-            self.team.post(url, dict(ride, date="2020-01-01")).status_code, 400
+            self.api_code(self.team.post(url, dict(ride, date="2020-01-01"))), 400
         )
         self.assertEqual(
-            self.team.post(
-                url, dict(ride, slot=m.Slot.objects.filter(kind="visit").first().pk)
-            ).status_code,
+            self.api_code(
+                self.team.post(
+                    url, dict(ride, slot=m.Slot.objects.filter(kind="visit").first().pk)
+                )
+            ),
             400,
         )
         self.assertEqual(
@@ -774,16 +849,16 @@ class Workflows(TestCase):
         )
         self.assertFalse(User.objects.filter(Username="Walk In").exists())
         result = self.team.post(url, ride)
-        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(self.api_code(result), 200, result.data)
         data = result.data["data"]
         self.assertEqual(m.Lead.objects.count(), count)
         for key in ("assigned", "internal", "mobile", "next_followup_date", "id"):
             self.assertEqual(data[key], lead[key])
         self.assertFalse(m.Booking.objects.get(pk=data["booking"]).customer.isActive)
-        self.assertEqual(self.admin.post(url, ride).status_code, 400)
+        self.assertEqual(self.api_code(self.admin.post(url, ride)), 400)
         for status in ("confirmed", "completed"):
             self.assertEqual(
-                self.team.post(base + "/update", {"status": status}).status_code, 200
+                self.api_code(self.team.post(base + "/update", {"status": status})), 200
             )
 
     def test_postman_routes(self):
@@ -810,7 +885,7 @@ class Workflows(TestCase):
 
     def reset_code(self, email):
         response = APIClient().post("/api/user/forgotpassword", {"email": email})
-        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(self.api_code(response), 200, response.data)
         self.assertEqual(mail.outbox[-1].to, [email])
         self.assertIn("password reset", mail.outbox[-1].subject)
         self.assertNotIn("otp", response.data["data"])
@@ -826,20 +901,23 @@ class Workflows(TestCase):
             code = self.reset_code(email)
             body = {"email": email, "otp": code, "newPassword": "New-Scooter!726"}
             self.assertEqual(
-                client.post(url, {**body, "newPassword": "12345678"}).status_code, 400
+                self.api_code(client.post(url, {**body, "newPassword": "12345678"})),
+                400,
             )
             result = client.post(url, body, format="json")
-            self.assertEqual(result.status_code, 200, result.data)
+            self.assertEqual(self.api_code(result), 200, result.data)
             self.assertTrue(result.data["data"]["password_reset"])
-            self.assertEqual(client.post(url, body).status_code, 400)
+            self.assertEqual(self.api_code(client.post(url, body)), 400)
             self.assertEqual(
-                session.get("/api/user/currentUserDetails").status_code, 401
+                self.api_code(session.get("/api/user/currentUserDetails")), 401
             )
             for password, status in (("Demo@123", 400), (body["newPassword"], 200)):
                 self.assertEqual(
-                    client.post(
-                        "/api/user/login", {"email": email, "password": password}
-                    ).status_code,
+                    self.api_code(
+                        client.post(
+                            "/api/user/login", {"email": email, "password": password}
+                        )
+                    ),
                     status,
                 )
 
@@ -849,7 +927,7 @@ class Workflows(TestCase):
         count = len(mail.outbox)
         for email in ("admin@example.com", "rahul@example.com", "missing@example.com"):
             response = client.post("/api/user/forgotpassword", {"email": email})
-            self.assertEqual(response.status_code, 200)
+            self.assertEqual(self.api_code(response), 200)
             self.assertEqual(
                 response.data["data"],
                 {"channel": "email", "expires_in": 300, "resend_after": 60},
@@ -858,25 +936,30 @@ class Workflows(TestCase):
         email = "team@example.com"
         login_code = self.email_code(email)
         body = {"email": email, "otp": login_code, "newPassword": "New-Scooter!726"}
-        self.assertEqual(client.post("/api/user/resetpassword", body).status_code, 400)
+        self.assertEqual(
+            self.api_code(client.post("/api/user/resetpassword", body)), 400
+        )
 
     def test_reset_limits(self):
         client = APIClient()
         email = "team@example.com"
         code = self.reset_code(email)
         self.assertEqual(
-            client.post("/api/user/forgotpassword", {"email": email}).status_code, 400
+            self.api_code(client.post("/api/user/forgotpassword", {"email": email})),
+            400,
         )
         url = "/api/user/resetpassword"
         body = {"email": email, "otp": code, "newPassword": "New-Scooter!726"}
         wrong = f"{(int(code) + 1) % 1000000:06d}"
         for _ in range(5):
-            self.assertEqual(client.post(url, {**body, "otp": wrong}).status_code, 400)
-        self.assertEqual(client.post(url, body).status_code, 400)
+            self.assertEqual(
+                self.api_code(client.post(url, {**body, "otp": wrong})), 400
+            )
+        self.assertEqual(self.api_code(client.post(url, body)), 400)
         body["email"] = "admin@example.com"
         body["otp"] = self.reset_code(body["email"])
         m.Challenge.objects.update(expires=timezone.now() - timedelta(seconds=1))
-        self.assertEqual(client.post(url, body).status_code, 400)
+        self.assertEqual(self.api_code(client.post(url, body)), 400)
 
     def test_shared_login_contract(self):
         client = APIClient()
@@ -889,9 +972,9 @@ class Workflows(TestCase):
         self.assertNotIn("token", response.data["data"])
         code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
         self.assertEqual(
-            client.post(
-                endpoint, {"email": email, "otp": code, "password": "x"}
-            ).status_code,
+            self.api_code(
+                client.post(endpoint, {"email": email, "otp": code, "password": "x"})
+            ),
             400,
         )
         customer = client.post(
@@ -911,24 +994,24 @@ class Workflows(TestCase):
         bad = "000000" if code != "000000" else "111111"
         for _ in range(5):
             self.assertEqual(
-                APIClient()
-                .post("/api/user/login", {"email": email, "otp": bad})
-                .status_code,
+                self.api_code(
+                    APIClient().post("/api/user/login", {"email": email, "otp": bad})
+                ),
                 400,
             )
         self.assertEqual(
-            APIClient()
-            .post("/api/user/login", {"email": email, "otp": code})
-            .status_code,
+            self.api_code(
+                APIClient().post("/api/user/login", {"email": email, "otp": code})
+            ),
             400,
         )
 
     def test_email_failure(self):
         with patch("User.views.send_mail", side_effect=OSError):
             self.assertEqual(
-                APIClient()
-                .post("/api/user/login", {"email": "test@example.com"})
-                .status_code,
+                self.api_code(
+                    APIClient().post("/api/user/login", {"email": "test@example.com"})
+                ),
                 503,
             )
         self.assertFalse(m.Challenge.objects.exists())
@@ -941,9 +1024,9 @@ class Workflows(TestCase):
                     expires=timezone.now() - timedelta(seconds=1)
                 )
             self.assertEqual(
-                APIClient()
-                .post("/api/user/login", {"email": email, "otp": code})
-                .status_code,
+                self.api_code(
+                    APIClient().post("/api/user/login", {"email": email, "otp": code})
+                ),
                 400,
             )
 
@@ -956,12 +1039,14 @@ class Workflows(TestCase):
         ]:
             url = "/api/" + resource
             r = self.admin.post(url, data, format="json")
-            self.assertEqual(r.status_code, 201, r.data)
+            self.assertEqual(self.api_code(r), 201, r.data)
             detail = url + "/" + str(r.data["data"]["id"])
             self.assertEqual(
-                self.admin.post(
-                    detail + "/update", {"active": False}, format="json"
-                ).status_code,
+                self.api_code(
+                    self.admin.post(
+                        detail + "/update", {"active": False}, format="json"
+                    )
+                ),
                 200,
             )
             self.assertEqual(self.customer.get(detail).status_code, 404)
@@ -973,12 +1058,12 @@ class Workflows(TestCase):
             "Username": "New",
         }
         r = self.admin.post("/api/user/createuser", new, format="json")
-        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(self.api_code(r), 201, r.data)
         r = APIClient().post(
             "/api/user/login",
             {"mobileNumber": new["mobileNumber"], "password": new["password"]},
         )
-        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(self.api_code(r), 200, r.data)
         self.assertIsNone(User.objects.get(email=new["email"]).textPassword)
 
     def test_reject_other_vehicle_and_duplicate_delivery(self):
@@ -994,22 +1079,22 @@ class Workflows(TestCase):
             },
             format="json",
         )
-        self.assertEqual(r.status_code, 400)
+        self.assertEqual(self.api_code(r), 400)
         owner = self.session(str(b.customer.mobileNumber))
         url = f"/api/bookings/{b.pk}/delivery"
         payload = {
             "date": future,
             "slot": m.Slot.objects.filter(kind="collection").first().pk,
         }
-        self.assertEqual(owner.post(url, payload).status_code, 200)
-        self.assertEqual(owner.post(url, payload).status_code, 400)
+        self.assertEqual(self.api_code(owner.post(url, payload)), 200)
+        self.assertEqual(self.api_code(owner.post(url, payload)), 400)
 
     def test_reset_demo(self):
         self.assertEqual(
-            self.team.post("/api/demo/reset", {"confirm": "RESET DEMO"}).status_code,
+            self.api_code(self.team.post("/api/demo/reset", {"confirm": "RESET DEMO"})),
             403,
         )
-        self.assertEqual(self.admin.post("/api/demo/reset", {}).status_code, 400)
+        self.assertEqual(self.api_code(self.admin.post("/api/demo/reset", {})), 400)
         r = self.admin.post("/api/demo/reset", {"confirm": "RESET DEMO"})
-        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.api_code(r), 200)
         self.assertEqual(m.Booking.objects.count(), 29)

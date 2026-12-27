@@ -80,19 +80,23 @@ def healthy():
         "http://127.0.0.1:8016/api/home", headers={"Host": DOMAIN}
     )
     try:
-        with urllib.request.urlopen(req, timeout=3):
-            return False
-    except urllib.error.HTTPError as exc:
-        with exc:
-            try:
-                return (
-                    exc.code == 401
-                    and exc.headers.get("WWW-Authenticate") == "Bearer"
-                    and json.load(exc)["response"]["n"] == 0
-                )
-            except (ValueError, KeyError, TypeError):
+        try:
+            reply = urllib.request.urlopen(req, timeout=3)
+        except urllib.error.HTTPError as exc:
+            reply = exc
+        with reply:
+            if (
+                reply.code not in (200, 401)
+                or reply.headers.get("WWW-Authenticate") != "Bearer"
+            ):
                 return False
-    except OSError:
+            result = json.load(reply)["response"]
+            return (
+                result["n"] == 0
+                and result["status"] == "error"
+                and (reply.code == 401 or result["code"] == 401)
+            )
+    except (OSError, ValueError, KeyError, TypeError):
         return False
 
 
