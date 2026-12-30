@@ -1,5 +1,6 @@
 from clinic import views
 from clinic.bookings import Bookings
+from clinic.referrals import Referrals
 from clinic.sales import Leads, Sales
 from django.conf import settings
 from django.contrib import admin
@@ -17,6 +18,7 @@ class MobileRouter(SimpleRouter):
 
 router = MobileRouter(trailing_slash=False)
 for name, cls in {
+    "referrals": Referrals,
     "leads": Leads,
     "sales": Sales,
     "brands": views.Brands,

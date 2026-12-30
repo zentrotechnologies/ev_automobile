@@ -1098,3 +1098,220 @@ class Workflows(TestCase):
         r = self.admin.post("/api/demo/reset", {"confirm": "RESET DEMO"})
         self.assertEqual(self.api_code(r), 200)
         self.assertEqual(m.Booking.objects.count(), 29)
+
+    def referral_code(self, client):
+        result = client.post("/api/referrals/generate", {})
+        self.assertEqual(self.api_code(result), 200)
+        return result.data["data"]["referral_code"]
+
+    def balance(self):
+        return self.customer.get("/api/referrals/wallet").data["data"]["balance"]
+
+    def test_referral_permissions_and_walkins(self):
+        path = "/api/referrals/"
+        self.assertEqual(self.api_code(self.team.post(path + "generate", {})), 403)
+        self.assertEqual(self.api_code(self.team.get(path + "report")), 403)
+        self.assertEqual(self.api_code(self.team.get(path + "wallet")), 403)
+        self.assertIsNone(
+            self.customer.get(path + "my-code").data["data"]["referral_code"]
+        )
+        code = self.referral_code(self.customer)
+        self.assertEqual(code, self.referral_code(self.customer))
+        other = self.session("9000000002")
+        second = self.referral_code(other)
+        self.assertNotEqual(code, second)
+        self.assertEqual(
+            self.api_code(
+                self.team.post(path + "validate", {"referral_code": code.lower()})
+            ),
+            200,
+        )
+        self.assertEqual(
+            self.api_code(
+                self.team.post(path + "validate", {"referral_code": "wrong"})
+            ),
+            400,
+        )
+        scooter = m.Scooter.objects.first().pk
+        data = {
+            "name": "New customer",
+            "mobile": "9000000001",
+            "scooter": scooter,
+            "referral_code": code,
+        }
+        before = m.Lead.objects.count()
+        self.assertEqual(self.api_code(self.admin.post("/api/leads", data)), 400)
+        data["mobile"] = "9876501234"
+        self.assertEqual(
+            self.api_code(
+                self.team.post("/api/leads", {**data, "referral_code": "bad"})
+            ),
+            400,
+        )
+        self.assertEqual(before, m.Lead.objects.count())
+        for i in range(2):
+            lead = self.team.post("/api/leads", data).data["data"]
+            self.assertEqual(lead["referral_code"], code)
+            key = lead["id"]
+            if not i:
+                ride = self.admin.post(
+                    f"/api/leads/{key}/book_appointment",
+                    {
+                        "slot": m.Slot.objects.filter(kind="ride").first().pk,
+                        "date": (timezone.localdate() + timedelta(days=30)).isoformat(),
+                    },
+                )
+                self.assertEqual(self.api_code(ride), 200)
+                self.assertEqual(ride.data["data"]["referral_code"], code)
+            self.assertEqual(
+                self.api_code(
+                    self.team.post(f"/api/leads/{key}/update", {"converted": True})
+                ),
+                200,
+            )
+            self.assertEqual(self.balance(), f"{500 * i}.00")
+            sale = {"lead": key, "scooter": scooter, "amount": "75000.00"}
+            self.assertEqual(
+                self.api_code(
+                    self.team.post("/api/sales", {**sale, "referral_code": second})
+                ),
+                400,
+            )
+            self.assertEqual(self.api_code(self.team.post("/api/sales", sale)), 200)
+            self.assertEqual(self.api_code(self.team.post("/api/sales", sale)), 400)
+            self.assertEqual(self.balance(), f"{500 * (i + 1)}.00")
+        history = self.customer.get(path + "history").data["data"]
+        self.assertEqual(len(history), 2)
+        self.assertNotIn(data["mobile"], str(history))
+        self.assertEqual(other.get(path + "history").data["data"], [])
+        self.assertEqual(len(self.admin.get(path + "report").data["data"]), 2)
+
+    def test_referral_ride_booking(self):
+        code = self.referral_code(self.customer)
+        ride = {
+            "scooter": m.Scooter.objects.first().pk,
+            "slot": m.Slot.objects.filter(kind="ride").first().pk,
+            "date": (timezone.localdate() + timedelta(days=31)).isoformat(),
+            "referral_code": code,
+        }
+        self.assertEqual(self.api_code(self.customer.post("/api/bookings", ride)), 403)
+        for number, expected in [(9000000001, 400), (9000000002, 200)]:
+            ride["customer"] = str(User.objects.get(mobileNumber=number).pk)
+            result = self.team.post("/api/bookings", ride)
+            self.assertEqual(self.api_code(result), expected)
+        self.assertEqual(result.data["data"]["referral_code"], code)
+        lead = m.Lead.objects.get(booking_id=result.data["data"]["id"])
+        self.assertEqual(lead.referral.wallet.code, code)
+        self.assertEqual(self.balance(), "0.00")
+
+    def test_service_referrals_and_bills(self):
+        code = self.referral_code(self.customer)
+        tech = self.session("ajay@example.com")
+        b = m.Booking.objects.get(status="confirmed", vehicle__isnull=False)
+        path = f"/api/bookings/{b.pk}"
+        checkin = {
+            "odometer": 9000,
+            "battery": 60,
+            "key": True,
+            "charger": True,
+            "condition": "Good",
+            "referral_code": code,
+        }
+        self.assertEqual(self.api_code(tech.post(path + "/checkin", checkin)), 200)
+        job = {
+            "expected": (timezone.now() + timedelta(days=1)).isoformat(),
+            "final": "2000.00",
+        }
+        self.assertEqual(self.api_code(tech.post(path + "/job", job)), 200)
+        for status in ["servicing", "quality_check"]:
+            self.assertEqual(
+                self.api_code(tech.post(path + "/update_status", {"status": status})),
+                200,
+            )
+        self.assertEqual(
+            self.api_code(tech.post(path + "/update_status", {"status": "ready"})), 400
+        )
+        self.assertEqual(self.balance(), "0.00")
+        self.assertEqual(
+            self.api_code(tech.post(path + "/job/update", {"summary": "Complete"})), 200
+        )
+        self.assertEqual(
+            self.api_code(tech.post(path + "/update_status", {"status": "ready"})), 200
+        )
+        self.assertEqual(
+            self.api_code(tech.post(path + "/update_status", {"status": "ready"})), 400
+        )
+        self.assertEqual(self.balance(), "50.00")
+        repeat = m.Booking.objects.get(status="quality_check")
+        repeat.customer = b.customer
+        repeat.vehicle = b.vehicle
+        repeat.save()
+        repeat.job.tasks.update(status="completed")
+        repeat_path = f"/api/bookings/{repeat.pk}"
+        self.assertEqual(
+            self.api_code(
+                tech.post(
+                    repeat_path + "/job/update",
+                    {"summary": "OK", "referral_code": code},
+                )
+            ),
+            200,
+        )
+        self.assertEqual(
+            self.api_code(
+                tech.post(repeat_path + "/update_status", {"status": "ready"})
+            ),
+            200,
+        )
+        self.assertEqual(self.balance(), "100.00")
+        self.assertEqual(
+            self.customer.post(path + "/redeem", {"amount": 10}).status_code, 404
+        )
+        bill = m.Booking.objects.get(status="ready", customer__mobileNumber=9000000010)
+        bill.customer = User.objects.get(mobileNumber=9000000001)
+        bill.save()
+        url = f"/api/bookings/{bill.pk}/redeem"
+        self.assertEqual(self.api_code(self.admin.post(url, {"amount": 10})), 403)
+        for amount in ["0", "-1", "1.111", "101", "2000"]:
+            self.assertEqual(
+                self.api_code(self.customer.post(url, {"amount": amount})), 400
+            )
+        for _ in range(2):
+            result = self.customer.post(url, {"amount": "60.50"})
+            self.assertEqual(self.api_code(result), 200)
+            job = result.data["data"]["job"]
+            self.assertEqual(job["referral_discount"], "60.50")
+            self.assertEqual(job["gross_total"], "1450.00")
+            self.assertEqual(job["final"], "1389.50")
+        self.assertEqual(self.api_code(self.customer.post(url, {"amount": "20"})), 400)
+        self.assertEqual(self.balance(), "39.50")
+        self.assertEqual(m.ReferralDiscount.objects.count(), 1)
+        history = self.customer.get("/api/referrals/history").data["data"]
+        self.assertEqual(history[0]["amount"], "-60.50")
+
+    def test_cancelled_service_referral_and_retry(self):
+        code = self.referral_code(self.customer)
+        vehicle = m.Vehicle.objects.exclude(owner__mobileNumber=9000000001).first()
+        body = {
+            "customer": str(vehicle.owner_id),
+            "vehicle": vehicle.pk,
+            "problems": [m.Problem.objects.first().pk],
+            "date": (timezone.localdate() + timedelta(days=30)).isoformat(),
+            "slot": m.Slot.objects.filter(kind="visit").first().pk,
+            "referral_code": code,
+        }
+        response = self.team.post("/api/bookings", body, format="json")
+        self.assertEqual(self.api_code(response), 200)
+        booking = response.data["data"]
+        self.assertEqual(booking["referral_code"], code)
+        path = f"/api/bookings/{booking['id']}/update_status"
+        self.assertEqual(
+            self.api_code(
+                self.team.post(
+                    path, {"status": "cancelled", "remarks": "Customer request"}
+                )
+            ),
+            200,
+        )
+        self.assertEqual(self.balance(), "0.00")
+        self.assertFalse(m.Referral.objects.filter(earned_at__isnull=False).exists())

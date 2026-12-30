@@ -161,6 +161,14 @@ class Job(model_form(m.Job, readonly=("booking", "created", "ready_at"))):
     reference = s.ReadOnlyField()
     estimate = s.DecimalField(max_digits=12, decimal_places=2, read_only=True)
 
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        discount = getattr(obj, "referraldiscount", None)
+        amount = discount.amount if discount else 0
+        data["referral_discount"] = f"{amount:.2f}"
+        data["gross_total"] = f"{obj.final + amount:.2f}"
+        return data
+
     def validate_expected(self, v):
         ensure(v > timezone.now(), "Expected completion must be in the future")
         return v
@@ -247,6 +255,10 @@ class Booking(model_form(m.Booking)):
     def to_representation(self, obj):
         d = super().to_representation(obj)
         d["customer"].pop("photo", None)
+        if self.context["request"].user.userRole != "customer":
+            source = getattr(obj, "lead", None) if obj.scooter_id else obj
+            referral = getattr(source, "referral", None)
+            d["referral_code"] = referral.wallet.code if referral else None
         if obj.scooter_id:
             if not obj.customer.isActive and hasattr(obj, "lead"):
                 d["customer"]["mobileNumber"] = obj.lead.mobile

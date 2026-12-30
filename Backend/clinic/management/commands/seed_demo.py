@@ -18,6 +18,9 @@ def reset():
     ):
         raise CommandError("Only the isolated demo database can be reset")
     for model in [
+        m.ReferralDiscount,
+        m.Referral,
+        m.ReferralCode,
         m.Challenge,
         m.Sale,
         m.Lead,

@@ -9,7 +9,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from User.models import User
 
-from . import delivery_otp
+from . import delivery_otp, referrals
 from . import models as m
 from . import serializers as s
 from .common import API, SALES, SERVICE, TEAM, ensure, require
@@ -88,7 +88,9 @@ class Bookings(mixins.ListModelMixin, mixins.RetrieveModelMixin, API):
         if self.action in ("retrieve", "list"):
             q = q.select_related(
                 "customer",
-                "lead",
+                "lead__referral__wallet",
+                "referral__wallet",
+                "job__referraldiscount",
                 "scooter",
                 "slot",
                 "assigned",
@@ -168,13 +170,20 @@ class Bookings(mixins.ListModelMixin, mixins.RetrieveModelMixin, API):
         d = form(s.NewBooking, request).validated_data
         customer = d.pop("customer", request.user)
         b = create_booking(request.user, customer, d)
+        if b.scooter_id:
+            referrals.attach(request, lead=b.lead)
+        else:
+            referrals.attach(request, service=b)
         return self.result(b)
 
     @action(detail=True, methods=["post"])
     @transaction.atomic
     def update_status(self, request, pk=None):
         b = self.lock()
+        previous = b.status
         change(b, request.user, form(s.Change, request, partial=True).validated_data)
+        if previous != "ready" and b.status == "ready":
+            referrals.credit(service=b)
         return self.result(b)
 
     @action(detail=True, methods=["post"])
@@ -192,6 +201,7 @@ class Bookings(mixins.ListModelMixin, mixins.RetrieveModelMixin, API):
             f.validated_data["odometer"] >= (b.snapshot.get("odometer") or 0),
             "Reading below booking odometer",
         )
+        referrals.attach(request, service=b)
         f.save(booking=b, received_by=request.user)
         record(b, request.user, "received")
         return self.result(b)
@@ -202,6 +212,7 @@ class Bookings(mixins.ListModelMixin, mixins.RetrieveModelMixin, API):
         require(request.user, *SERVICE)
         b = self.lock()
         ensure(b.status == "received", "Check in first. Only one job allowed")
+        referrals.attach(request, service=b)
         form(s.Job, request).save(booking=b)
         record(b, request.user, "job_created")
         return self.result(b)
@@ -212,6 +223,7 @@ class Bookings(mixins.ListModelMixin, mixins.RetrieveModelMixin, API):
         require(request.user, *SERVICE)
         b = self.lock()
         f = form(s.Job, request, self.editable(b), True)
+        referrals.attach(request, service=b)
         f.save()
         record(
             b,
@@ -260,6 +272,14 @@ class Bookings(mixins.ListModelMixin, mixins.RetrieveModelMixin, API):
         else:
             form(s.Task, request, task, True).save()
         record(b, request.user, b.status, notify=False)
+        return self.result(b)
+
+    @action(detail=True, methods=["post"])
+    @transaction.atomic
+    def redeem(self, request, pk=None):
+        require(request.user, "customer")
+        b = self.lock()
+        referrals.redeem(b, request.user, request.data.get("amount"))
         return self.result(b)
 
     @action(detail=True, methods=["post"])
@@ -360,9 +380,7 @@ class Bookings(mixins.ListModelMixin, mixins.RetrieveModelMixin, API):
             "staff_id": str(h.delivered_by_id),
             "declaration": h.declaration,
             "confirmed": True,
-            "verification": "Demo OTP"
-            if settings.EV_DEMO
-            else "Customer email OTP",
+            "verification": "Demo OTP" if settings.EV_DEMO else "Customer email OTP",
             "remarks": fields.CharField(
                 allow_blank=True, max_length=2000
             ).run_validation(request.data.get("remarks", "")),

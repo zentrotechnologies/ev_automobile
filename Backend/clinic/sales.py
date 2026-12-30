@@ -11,6 +11,7 @@ from User.models import User
 from User.serializers import Mobile
 
 from . import models as m
+from . import referrals
 from .bookings import create_booking
 from .common import API, SALES, ensure, require
 from .serializers import RIDE_LABELS, Appointment, Change, member
@@ -33,6 +34,7 @@ class NewLead(s.Serializer):
 
 
 class LeadAppointment(Appointment):
+    referral_code = s.CharField(required=False, allow_blank=True, max_length=12)
     notes = s.CharField(required=False, allow_blank=True)
     customer = s.UUIDField(required=False)
 
@@ -77,6 +79,7 @@ class Sale(s.ModelSerializer):
 
 def leads():
     return m.Lead.objects.select_related(
+        "referral__wallet",
         "booking__customer",
         "booking__slot",
         "booking__scooter",
@@ -106,6 +109,7 @@ def card(lead, user, detail=False):
         "id": lead.pk,
         "reference": lead.reference,
         "booking": lead.booking_id,
+        "referral_code": lead.referral.wallet.code if hasattr(lead, "referral") else None,
         "name": ride.customer.Username if ride else lead.name,
         "mobile": str(ride.customer.mobileNumber)
         if ride and ride.customer.mobileNumber
@@ -199,10 +203,12 @@ class Leads(SalesAPI):
     def retrieve(self, request, pk=None):
         return Response(card(get_object_or_404(leads(), pk=pk), request.user, True))
 
+    @transaction.atomic
     def create(self, request):
         form = NewLead(data=request.data)
         form.is_valid(raise_exception=True)
         obj = m.Lead.objects.create(created_by=request.user, **form.validated_data)
+        referrals.attach(request, lead=obj)
         return Response(card(obj, request.user, True))
 
     @action(detail=True, methods=["post"])
@@ -215,7 +221,9 @@ class Leads(SalesAPI):
         form = LeadAppointment(data=request.data)
         form.is_valid(raise_exception=True)
         d = form.validated_data
-        ensure(set(request.data) == set(d), "Use date, slot, notes and optional customer")
+        ensure(set(request.data) == set(d), "Use date, slot, notes, optional customer and referral_code")
+        d.pop("referral_code", None)
+        referrals.attach(request, lead=lead)
         ensure(d["slot"].kind == "ride", "Select a test ride slot")
         if "customer" in d:
             customer = get_object_or_404(
@@ -315,7 +323,9 @@ class Sales(SalesAPI):
         source = lead.booking or lead
         ensure(source.status != "cancelled", "Cannot sell against a cancelled lead")
         ensure(not m.Sale.objects.filter(lead=lead).exists(), "Sale already recorded")
+        referrals.attach(request, lead=lead)
         form.save(lead=lead, actor=request.user)
+        referrals.credit(lead=lead)
         source.converted = True
         source.save(update_fields=["converted"])
         lead.next_followup_date = None

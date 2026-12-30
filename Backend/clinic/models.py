@@ -294,3 +294,50 @@ class Sale(Record):
     @property
     def reference(self):
         return self.ref("SL")
+
+
+class ReferralCode(Record):
+    owner = m.OneToOneField(User, on_delete=m.PROTECT)
+    code = m.CharField(max_length=12, unique=True)
+
+
+class Referral(Record):
+    """One attribution per lead or service, credited only when earned."""
+
+    wallet = m.ForeignKey(ReferralCode, on_delete=m.PROTECT)
+    entered_by = m.ForeignKey(User, on_delete=m.PROTECT)
+    lead = m.OneToOneField(Lead, null=True, on_delete=m.PROTECT)
+    service = m.OneToOneField(Booking, null=True, on_delete=m.PROTECT)
+    amount = money()
+    earned_at = m.DateTimeField(null=True)
+
+    class Meta:
+        constraints = (
+            m.CheckConstraint(
+                condition=(
+                    m.Q(lead__isnull=False, service__isnull=True)
+                    | m.Q(lead__isnull=True, service__isnull=False)
+                ),
+                name="referral_one_source",
+            ),
+            m.CheckConstraint(
+                condition=(
+                    m.Q(earned_at__isnull=True, amount=0)
+                    | m.Q(earned_at__isnull=False, amount__gt=0)
+                ),
+                name="referral_credit_requires_event",
+            ),
+        )
+
+
+class ReferralDiscount(Record):
+    wallet = m.ForeignKey(ReferralCode, on_delete=m.PROTECT)
+    job = m.OneToOneField(Job, on_delete=m.PROTECT)
+    amount = money()
+
+    class Meta:
+        constraints = (
+            m.CheckConstraint(
+                condition=m.Q(amount__gt=0), name="positive_referral_discount"
+            ),
+        )

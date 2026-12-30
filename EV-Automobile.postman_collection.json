@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "Shree Samarth EV - Mobile API v4",
-    "description": "Check response.n for success (1) or error (0), even on HTTP 200. Read response.msg and the original response.code for mapped statuses (201, 400, 401, 403, 409, 429, 503). Use GET for reads and POST for all changes. Updates end in /update and removals end in /delete.\n\nChoose a role and screen, then send individual requests. Set baseUrl to your server including /api. All roles sign in through POST /user/login.\n\nCustomer: request the code with customerEmail, set loginOtp and verify. If is_registered is false, set customerName and customerMobile, then send Complete registration within five minutes. Address is optional. If is_registered is true but profile_complete is false, use Complete existing profile. Otherwise go to Home.\n\nAdmin & Staff: sign in with email and password. Admin requests use adminToken and staff requests use teamToken. Each login saves a separate JWT.\n\nDemo step numbers in request descriptions show the cross-role sequence. Use one journey at a time because booking, vehicle and task variables are shared. For sales use the lead ID returned by /leads, not the ride or service booking ID. Set nextFollowupDate as YYYY-MM-DD. Only admins can change assigned. Send requests individually as the folders include alternative actions and deletions.",
+    "name": "Shree Samarth EV - Mobile API v5",
+    "description": "Check response.n for success (1) or error (0), even on HTTP 200. Read response.msg and the original response.code for mapped statuses (201, 400, 401, 403, 409, 429, 503). Use GET for reads and POST for all changes. Updates end in /update and removals end in /delete.\n\nChoose a role and screen, then send individual requests. Set baseUrl to your server including /api. All roles sign in through POST /user/login.\n\nCustomer: request the code with customerEmail, set loginOtp and verify. If is_registered is false, set customerName and customerMobile, then send Complete registration within five minutes. Address is optional. If is_registered is true but profile_complete is false, use Complete existing profile. Otherwise go to Home.\n\nAdmin & Staff: sign in with email and password. Admin requests use adminToken and staff requests use teamToken. Each login saves a separate JWT.\n\nDemo step numbers in request descriptions show the cross-role sequence. Use one journey at a time because booking, vehicle and task variables are shared. For sales use the lead ID returned by /leads, not the ride or service booking ID. Set nextFollowupDate as YYYY-MM-DD. Only admins can change assigned. Send requests individually as the folders include alternative actions and deletions.\n\nReferrals: generate once as the referring customer. Copy myReferralCode to referralCode only when testing a different person's transaction. Staff should clear referralCode after entry. A sale earns INR 500 and a service reaching ready earns INR 50. Credits are service discounts only.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -262,6 +262,21 @@
     },
     {
       "key": "appointmentToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "myReferralCode",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "referralCode",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "discountAmount",
       "value": "",
       "type": "string"
     }
@@ -2899,6 +2914,196 @@
               }
             }
           ]
+        },
+        {
+          "name": "09 Referrals & Service Credits",
+          "item": [
+            {
+              "name": "Generate referral code",
+              "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/referrals/generate",
+                "description": "Returns the same reusable code on each call.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{customerToken}}"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                      "if (result.response.n === 1) pm.collectionVariables.set(\"myReferralCode\", result.data.referral_code || \"\");"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "My referral code",
+              "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/referrals/my-code",
+                "description": "Null until generated.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{customerToken}}"
+                    }
+                  ]
+                },
+                "header": []
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
+                      "if (result.response.n === 1) pm.collectionVariables.set(\"myReferralCode\", result.data.referral_code || \"\");"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Referral wallet",
+              "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/referrals/wallet",
+                "description": "INR balance and earned and redeemed amounts.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{customerToken}}"
+                    }
+                  ]
+                },
+                "header": []
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Referral history",
+              "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/referrals/history",
+                "description": "Positive credits and negative discounts, newest first.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{customerToken}}"
+                    }
+                  ]
+                },
+                "header": []
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Apply discount to service bill",
+              "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/bookings/{{booking}}/redeem",
+                "description": "As the owner of this service bill, set discountAmount in INR. One discount per bill from ready until handover. job.final is the net amount.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{customerToken}}"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"amount\": \"{{discountAmount}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
         }
       ]
     },
@@ -3416,14 +3621,14 @@
                     ],
                     "body": {
                       "mode": "raw",
-                      "raw": "{\n  \"name\": \"{{leadName}}\",\n  \"mobile\": \"{{leadMobile}}\",\n  \"scooter\": \"{{scooter}}\",\n  \"internal\": \"Interested in a showroom visit\",\n  \"next_followup_date\": \"{{nextFollowupDate}}\"\n}",
+                      "raw": "{\n  \"name\": \"{{leadName}}\",\n  \"mobile\": \"{{leadMobile}}\",\n  \"scooter\": \"{{scooter}}\",\n  \"internal\": \"Interested in a showroom visit\",\n  \"next_followup_date\": \"{{nextFollowupDate}}\",\n  \"referral_code\": \"{{referralCode}}\"\n}",
                       "options": {
                         "raw": {
                           "language": "json"
                         }
                       }
                     },
-                    "description": "Set leadName, leadMobile, scooter and nextFollowupDate (YYYY-MM-DD). Omit the date or send null if unscheduled. Saves the new lead ID."
+                    "description": "Set leadName, leadMobile, scooter and nextFollowupDate (YYYY-MM-DD). Omit the date or send null if unscheduled. Saves the new lead ID. Optional referral_code. Leave blank if not provided or already linked. A code cannot be replaced."
                   },
                   "event": [
                     {
@@ -3502,10 +3707,10 @@
                         "value": "application/json"
                       }
                     ],
-                    "description": "For a new lead without a ride. Uses its scooter and assignment. Add customer with a matching customer UUID to link a registered customer. Otherwise creates a walk-in without login.",
+                    "description": "For a new lead without a ride. Uses its scooter and assignment. Add customer with a matching customer UUID to link a registered customer. Otherwise creates a walk-in without login. Optional referral_code. Leave blank if not provided or already linked. A code cannot be replaced.",
                     "body": {
                       "mode": "raw",
-                      "raw": "{\n  \"date\": \"{{date}}\",\n  \"slot\": \"{{rideSlot}}\",\n  \"notes\": \"Showroom test ride\"\n}",
+                      "raw": "{\n  \"date\": \"{{date}}\",\n  \"slot\": \"{{rideSlot}}\",\n  \"notes\": \"Showroom test ride\",\n  \"referral_code\": \"{{referralCode}}\"\n}",
                       "options": {
                         "raw": {
                           "language": "json"
@@ -4171,14 +4376,14 @@
                     ],
                     "body": {
                       "mode": "raw",
-                      "raw": "{\n  \"lead\": \"{{lead}}\",\n  \"scooter\": \"{{scooter}}\",\n  \"amount\": \"{{saleAmount}}\",\n  \"notes\": \"Showroom sale\"\n}",
+                      "raw": "{\n  \"lead\": \"{{lead}}\",\n  \"scooter\": \"{{scooter}}\",\n  \"amount\": \"{{saleAmount}}\",\n  \"notes\": \"Showroom sale\",\n  \"referral_code\": \"{{referralCode}}\"\n}",
                       "options": {
                         "raw": {
                           "language": "json"
                         }
                       }
                     },
-                    "description": "One sale per lead. Enter the scooter sold and positive amount in INR. Optional date YYYY-MM-DD defaults to today. For a direct sale, add a lead first."
+                    "description": "One sale per lead. Enter the scooter sold and positive amount in INR. Optional date YYYY-MM-DD defaults to today. For a direct sale, add a lead first. Optional referral_code. Leave blank if not provided or already linked. A code cannot be replaced."
                   },
                   "event": [
                     {
@@ -4957,14 +5162,14 @@
                     ],
                     "body": {
                       "mode": "raw",
-                      "raw": "{\n  \"odometer\": 1201,\n  \"battery\": 54,\n  \"condition\": \"Good\",\n  \"key\": true,\n  \"charger\": true,\n  \"damage\": \"Minor scratch\",\n  \"accessories\": \"Cover\"\n}",
+                      "raw": "{\n  \"odometer\": 1201,\n  \"battery\": 54,\n  \"condition\": \"Good\",\n  \"key\": true,\n  \"charger\": true,\n  \"damage\": \"Minor scratch\",\n  \"accessories\": \"Cover\",\n  \"referral_code\": \"{{referralCode}}\"\n}",
                       "options": {
                         "raw": {
                           "language": "json"
                         }
                       }
                     },
-                    "description": "Demo step 026."
+                    "description": "Demo step 026. Optional referral_code. Leave blank if not provided or already linked. A code cannot be replaced."
                   },
                   "event": [
                     {
@@ -5004,14 +5209,14 @@
                     ],
                     "body": {
                       "mode": "raw",
-                      "raw": "{\n  \"odometer\": 1201,\n  \"battery\": 54,\n  \"condition\": \"Good\",\n  \"key\": true,\n  \"charger\": true,\n  \"damage\": \"Minor scratch\",\n  \"accessories\": \"Cover\"\n}",
+                      "raw": "{\n  \"odometer\": 1201,\n  \"battery\": 54,\n  \"condition\": \"Good\",\n  \"key\": true,\n  \"charger\": true,\n  \"damage\": \"Minor scratch\",\n  \"accessories\": \"Cover\",\n  \"referral_code\": \"{{referralCode}}\"\n}",
                       "options": {
                         "raw": {
                           "language": "json"
                         }
                       }
                     },
-                    "description": "Demo step 049."
+                    "description": "Demo step 049. Optional referral_code. Leave blank if not provided or already linked. A code cannot be replaced."
                   },
                   "event": [
                     {
@@ -5051,14 +5256,14 @@
                     ],
                     "body": {
                       "mode": "raw",
-                      "raw": "{\n  \"odometer\": 1201,\n  \"battery\": 54,\n  \"condition\": \"Good\",\n  \"key\": true,\n  \"charger\": true,\n  \"damage\": \"Minor scratch\",\n  \"accessories\": \"Cover\"\n}",
+                      "raw": "{\n  \"odometer\": 1201,\n  \"battery\": 54,\n  \"condition\": \"Good\",\n  \"key\": true,\n  \"charger\": true,\n  \"damage\": \"Minor scratch\",\n  \"accessories\": \"Cover\",\n  \"referral_code\": \"{{referralCode}}\"\n}",
                       "options": {
                         "raw": {
                           "language": "json"
                         }
                       }
                     },
-                    "description": "Demo step 071."
+                    "description": "Demo step 071. Optional referral_code. Leave blank if not provided or already linked. A code cannot be replaced."
                   },
                   "event": [
                     {
@@ -5144,14 +5349,14 @@
                         ],
                         "body": {
                           "mode": "raw",
-                          "raw": "{\n  \"technician\": \"{{teamId}}\",\n  \"priority\": \"high\",\n  \"expected\": \"{{expected}}\",\n  \"labour\": \"650.00\",\n  \"spares\": \"800.00\",\n  \"tasks\": [\n    {\n      \"name\": \"Battery inspection\",\n      \"technician\": \"{{teamId}}\"\n    }\n  ]\n}",
+                          "raw": "{\n  \"technician\": \"{{teamId}}\",\n  \"priority\": \"high\",\n  \"expected\": \"{{expected}}\",\n  \"labour\": \"650.00\",\n  \"spares\": \"800.00\",\n  \"tasks\": [\n    {\n      \"name\": \"Battery inspection\",\n      \"technician\": \"{{teamId}}\"\n    }\n  ],\n  \"referral_code\": \"{{referralCode}}\"\n}",
                           "options": {
                             "raw": {
                               "language": "json"
                             }
                           }
                         },
-                        "description": "Demo step 027."
+                        "description": "Demo step 027. Optional referral_code. Leave blank if not provided or already linked. A code cannot be replaced."
                       },
                       "event": [
                         {
@@ -5335,14 +5540,14 @@
                         ],
                         "body": {
                           "mode": "raw",
-                          "raw": "{\n  \"findings\": \"Charging checked\",\n  \"internal\": \"Workshop notes\",\n  \"summary\": \"Charging verified and road test passed\",\n  \"update\": \"Diagnostics complete\",\n  \"final\": \"1450.00\"\n}",
+                          "raw": "{\n  \"findings\": \"Charging checked\",\n  \"internal\": \"Workshop notes\",\n  \"summary\": \"Charging verified and road test passed\",\n  \"update\": \"Diagnostics complete\",\n  \"final\": \"1450.00\",\n  \"referral_code\": \"{{referralCode}}\"\n}",
                           "options": {
                             "raw": {
                               "language": "json"
                             }
                           }
                         },
-                        "description": "Demo step 031."
+                        "description": "Demo step 031. Optional referral_code. Leave blank if not provided or already linked. A code cannot be replaced."
                       },
                       "event": [
                         {
@@ -5481,14 +5686,14 @@
                         ],
                         "body": {
                           "mode": "raw",
-                          "raw": "{\n  \"technician\": \"{{teamId}}\",\n  \"priority\": \"high\",\n  \"expected\": \"{{expected}}\",\n  \"labour\": \"650.00\",\n  \"spares\": \"800.00\",\n  \"tasks\": [\n    {\n      \"name\": \"Battery inspection\",\n      \"technician\": \"{{teamId}}\"\n    }\n  ]\n}",
+                          "raw": "{\n  \"technician\": \"{{teamId}}\",\n  \"priority\": \"high\",\n  \"expected\": \"{{expected}}\",\n  \"labour\": \"650.00\",\n  \"spares\": \"800.00\",\n  \"tasks\": [\n    {\n      \"name\": \"Battery inspection\",\n      \"technician\": \"{{teamId}}\"\n    }\n  ],\n  \"referral_code\": \"{{referralCode}}\"\n}",
                           "options": {
                             "raw": {
                               "language": "json"
                             }
                           }
                         },
-                        "description": "Demo step 050."
+                        "description": "Demo step 050. Optional referral_code. Leave blank if not provided or already linked. A code cannot be replaced."
                       },
                       "event": [
                         {
@@ -5672,14 +5877,14 @@
                         ],
                         "body": {
                           "mode": "raw",
-                          "raw": "{\n  \"findings\": \"Charging checked\",\n  \"internal\": \"Workshop notes\",\n  \"summary\": \"Charging verified and road test passed\",\n  \"update\": \"Diagnostics complete\",\n  \"final\": \"1450.00\"\n}",
+                          "raw": "{\n  \"findings\": \"Charging checked\",\n  \"internal\": \"Workshop notes\",\n  \"summary\": \"Charging verified and road test passed\",\n  \"update\": \"Diagnostics complete\",\n  \"final\": \"1450.00\",\n  \"referral_code\": \"{{referralCode}}\"\n}",
                           "options": {
                             "raw": {
                               "language": "json"
                             }
                           }
                         },
-                        "description": "Demo step 054."
+                        "description": "Demo step 054. Optional referral_code. Leave blank if not provided or already linked. A code cannot be replaced."
                       },
                       "event": [
                         {
@@ -5818,14 +6023,14 @@
                         ],
                         "body": {
                           "mode": "raw",
-                          "raw": "{\n  \"technician\": \"{{teamId}}\",\n  \"priority\": \"high\",\n  \"expected\": \"{{expected}}\",\n  \"labour\": \"650.00\",\n  \"spares\": \"800.00\",\n  \"tasks\": [\n    {\n      \"name\": \"Battery inspection\",\n      \"technician\": \"{{teamId}}\"\n    }\n  ]\n}",
+                          "raw": "{\n  \"technician\": \"{{teamId}}\",\n  \"priority\": \"high\",\n  \"expected\": \"{{expected}}\",\n  \"labour\": \"650.00\",\n  \"spares\": \"800.00\",\n  \"tasks\": [\n    {\n      \"name\": \"Battery inspection\",\n      \"technician\": \"{{teamId}}\"\n    }\n  ],\n  \"referral_code\": \"{{referralCode}}\"\n}",
                           "options": {
                             "raw": {
                               "language": "json"
                             }
                           }
                         },
-                        "description": "Demo step 072."
+                        "description": "Demo step 072. Optional referral_code. Leave blank if not provided or already linked. A code cannot be replaced."
                       },
                       "event": [
                         {
@@ -6009,14 +6214,14 @@
                         ],
                         "body": {
                           "mode": "raw",
-                          "raw": "{\n  \"findings\": \"Charging checked\",\n  \"internal\": \"Workshop notes\",\n  \"summary\": \"Charging verified and road test passed\",\n  \"update\": \"Diagnostics complete\",\n  \"final\": \"1450.00\"\n}",
+                          "raw": "{\n  \"findings\": \"Charging checked\",\n  \"internal\": \"Workshop notes\",\n  \"summary\": \"Charging verified and road test passed\",\n  \"update\": \"Diagnostics complete\",\n  \"final\": \"1450.00\",\n  \"referral_code\": \"{{referralCode}}\"\n}",
                           "options": {
                             "raw": {
                               "language": "json"
                             }
                           }
                         },
-                        "description": "Demo step 076."
+                        "description": "Demo step 076. Optional referral_code. Leave blank if not provided or already linked. A code cannot be replaced."
                       },
                       "event": [
                         {
@@ -8227,10 +8432,10 @@
                     "value": "application/json"
                   }
                 ],
-                "description": "For a new lead without a ride. Uses its scooter and assignment. Add customer with a matching customer UUID to link a registered customer. Otherwise creates a walk-in without login.",
+                "description": "For a new lead without a ride. Uses its scooter and assignment. Add customer with a matching customer UUID to link a registered customer. Otherwise creates a walk-in without login. Optional referral_code. Leave blank if not provided or already linked. A code cannot be replaced.",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"date\": \"{{date}}\",\n  \"slot\": \"{{rideSlot}}\",\n  \"notes\": \"Showroom test ride\"\n}",
+                  "raw": "{\n  \"date\": \"{{date}}\",\n  \"slot\": \"{{rideSlot}}\",\n  \"notes\": \"Showroom test ride\",\n  \"referral_code\": \"{{referralCode}}\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -8277,10 +8482,10 @@
                     "value": "application/json"
                   }
                 ],
-                "description": "Registered customer without an existing lead. Creates a linked lead.",
+                "description": "Registered customer without an existing lead. Creates a linked lead. Optional referral_code. Leave blank if not provided or already linked. A code cannot be replaced.",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"customer\": \"{{customerId}}\",\n  \"scooter\": \"{{scooter}}\",\n  \"date\": \"{{date}}\",\n  \"slot\": \"{{rideSlot}}\",\n  \"notes\": \"Showroom test ride\"\n}",
+                  "raw": "{\n  \"customer\": \"{{customerId}}\",\n  \"scooter\": \"{{scooter}}\",\n  \"date\": \"{{date}}\",\n  \"slot\": \"{{rideSlot}}\",\n  \"notes\": \"Showroom test ride\",\n  \"referral_code\": \"{{referralCode}}\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -8327,10 +8532,10 @@
                     "value": "application/json"
                   }
                 ],
-                "description": "Use a visit slot and the customer's vehicle.",
+                "description": "Use a visit slot and the customer's vehicle. Optional referral_code. Leave blank if not provided or already linked. A code cannot be replaced.",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"customer\": \"{{customerId}}\",\n  \"date\": \"{{date}}\",\n  \"slot\": \"{{visitSlot}}\",\n  \"vehicle\": \"{{vehicle}}\",\n  \"problems\": [\n    \"{{problem}}\"\n  ],\n  \"notes\": \"Battery drains quickly\"\n}",
+                  "raw": "{\n  \"customer\": \"{{customerId}}\",\n  \"date\": \"{{date}}\",\n  \"slot\": \"{{visitSlot}}\",\n  \"vehicle\": \"{{vehicle}}\",\n  \"problems\": [\n    \"{{problem}}\"\n  ],\n  \"notes\": \"Battery drains quickly\",\n  \"referral_code\": \"{{referralCode}}\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -8377,10 +8582,10 @@
                     "value": "application/json"
                   }
                 ],
-                "description": "Replace the example pickup address and contact before sending.",
+                "description": "Replace the example pickup address and contact before sending. Optional referral_code. Leave blank if not provided or already linked. A code cannot be replaced.",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"customer\": \"{{customerId}}\",\n  \"date\": \"{{date}}\",\n  \"slot\": \"{{pickupSlot}}\",\n  \"vehicle\": \"{{vehicle}}\",\n  \"problems\": [\n    \"{{problem}}\"\n  ],\n  \"notes\": \"Battery drains quickly\",\n  \"address\": {\n    \"address\": \"21 Baner Road, Pune\",\n    \"pin\": \"411045\",\n    \"contact\": \"Rahul\"\n  }\n}",
+                  "raw": "{\n  \"customer\": \"{{customerId}}\",\n  \"date\": \"{{date}}\",\n  \"slot\": \"{{pickupSlot}}\",\n  \"vehicle\": \"{{vehicle}}\",\n  \"problems\": [\n    \"{{problem}}\"\n  ],\n  \"notes\": \"Battery drains quickly\",\n  \"address\": {\n    \"address\": \"21 Baner Road, Pune\",\n    \"pin\": \"411045\",\n    \"contact\": \"Rahul\"\n  },\n  \"referral_code\": \"{{referralCode}}\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -8575,6 +8780,88 @@
                       "const result = pm.response.json();",
                       "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));",
                       "const payload = result.data;"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "09 Referrals",
+          "description": "Enter referralCode on Add lead, Book test ride, a service booking or vehicle check-in. Record sale credits INR 500. Marking service ready credits INR 50.",
+          "item": [
+            {
+              "name": "Validate referral code",
+              "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/referrals/validate",
+                "description": "Checks the code without revealing the owner's personal information. Self-referral is checked when entered.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{appointmentToken}}"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"referral_code\": \"{{referralCode}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Referral credits and discounts (admin)",
+              "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/referrals/report",
+                "description": "All earned and redeemed entries, newest first.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "type": "string",
+                      "value": "{{adminToken}}"
+                    }
+                  ]
+                },
+                "header": []
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const result = pm.response.json();",
+                      "pm.test(\"API success\", () => pm.expect(result.response.n, result.response.msg).to.eql(1));"
                     ]
                   }
                 }
